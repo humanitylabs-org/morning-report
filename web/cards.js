@@ -303,7 +303,7 @@
       const top = Math.max(s, h0 * 60), bot = Math.min(Math.max(e, s + 15), h1 * 60);
       if (bot <= top) continue;
       const k = Math.max(0, num(x.k) ?? 0), m = Math.max(k + 1, num(x.n) ?? 1), t = String(x.title || 'Event');
-      const b = h('span', 'mr-cal-ev' + (bot - top < 45 ? ' mr-cal-tight' : ''));
+      const b = h('span', 'mr-cal-ev' + (bot - top < 80 ? ' mr-cal-tight' : ''));  // under ~80 min: title and time on one line
       b.style.setProperty('--c', hex(x.c));
       b.style.top = `calc(${(top - h0 * 60) / 60} * var(--hr))`; b.style.height = `calc(${(bot - top) / 60} * var(--hr) - 1px)`;
       b.style.left = `calc(${k} * 100% / ${m} + 1px)`; b.style.width = `calc(100% / ${m} - 2px)`;
