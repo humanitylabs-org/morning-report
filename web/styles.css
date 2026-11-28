@@ -279,7 +279,7 @@ html .mr-paper ::selection, html .mr-paper::selection { background: color-mix(in
   .mr-day .mr-step { min-width: 40px; }
 }
 
-/* X posts (cards.js xposts, x-cards switch, morning-report#34): each post as it looks on X, in the sheet's ink and
+/* X posts (cards.js xposts, morning-report#34): each post as it looks on X, in the sheet's ink and
    cream. The sheet stays paper-white in every skin, so the card uses the paper's own colours, not the skin's. */
 .mr-paper .mr-xposts { --xp-line: #e3dccd; --xp-fill: #fffffc; --xp-grey: #6b665c; margin: 0 0 10px; }
 .mr-paper .mr-xp-item { margin: 0 0 12px; }
