@@ -252,21 +252,32 @@
     return pmTable('mr-odds', [dates[0] ? short(dates[0]) : '', '24h', dates[1] ? short(dates[1]) : ''], rows, '');
   }
 
-  /* Calendar: a static 3-day time grid (today first), drawn like the Calendar app's 3 Day view: day heads, an
-   * all-day row, hour lines and one tinted block per event in its calendar's colour. The whole card opens Calendar.
-   *   {"kind":"calendar","v":1,"days":["YYYY-MM-DD",..],"from":7,"to":22,"link":"/wizard-calendar/",
+  /* Calendar: a compact static 3-day time grid (today first), after the Calendar app's 3 Day view: day heads, an
+   * all-day row, thin hour rows (a label every 3 hours) and one tinted block per event in its calendar's colour.
+   * The grid spans only the hours the events use (Miguel, 28 Nov 2026: about a third of a phone screen). The whole
+   * card opens Calendar.
+   *   {"kind":"calendar","v":1,"days":["YYYY-MM-DD",..],"from":7,"to":22,"min":60,"link":"/wizard-calendar/",
    *    "allDay":[{"a":0,"b":1,"row":0,"title","c":"#hex"}],
    *    "events":[{"d":0,"s":600,"e":750,"k":0,"n":1,"title","c":"#hex"}]}
    * d/a/b index into days (a..b inclusive); s/e are minutes from that day's midnight; k of n is the event's lane
-   * among the events it overlaps (worked out by the generator, so the app and the PDF agree). */
+   * among the events it overlaps (worked out by the generator on the drawn blocks, so the app and the PDF agree).
+   * Each block is drawn at least `min` minutes tall; an event outside from..to (a 3am reminder) is clamped to the
+   * grid's edge with its real time as its label. No timed events: no grid, only the heads and the all-day row. */
   const hex = (c) => (typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c : '#9d85ff');
   const hm = (m) => { const h = Math.floor(m / 60) % 24, mm = m % 60, h12 = h % 12 || 12; return mm ? `${h12}:${String(mm).padStart(2, '0')}` : String(h12); };
   const ap = (m) => (Math.floor(m / 60) % 24 < 12 ? 'am' : 'pm');
   const span = (s, e) => (ap(s) === ap(e) ? `${hm(s)}–${hm(e)}${ap(e)}` : `${hm(s)}${ap(s)}–${hm(e)}${ap(e)}`);
+  // the drawn block [a, b) of an event: at least `min` long, inside from..to (shifted up at the bottom edge)
+  const place = (s, e, lo, hi, min) => {
+    let a = Math.max(Math.min(s, hi), lo), b = Math.max(Math.min(e, hi), a + min);
+    if (b > hi) { a = Math.max(lo, a - (b - hi)); b = hi; }
+    return [a, b];
+  };
   function calendar(d) {
     const days = (Array.isArray(d.days) ? d.days : []).filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(String(x))).slice(0, 7);
     const n = Math.max(days.length, 1);
     const h0 = Math.max(0, Math.min(23, Math.floor(num(d.from) ?? 7))), h1 = Math.max(h0 + 1, Math.min(24, Math.ceil(num(d.to) ?? 22)));
+    const min = Math.max(15, Math.min(120, num(d.min) ?? 60));
     const href = localPath(d.link) || safeUrl(d.link || '');
     const card = h(href ? 'a' : 'section', 'mr-card mr-cal');
     if (href) { card.href = href; card.target = '_blank'; card.rel = 'noopener'; }
@@ -281,7 +292,7 @@
     card.append(head);
     const all = (Array.isArray(d.allDay) ? d.allDay : []).slice(0, 12);
     if (all.length) {
-      const row = h('div', 'mr-cal-all'); row.append(h('span', 'mr-cal-g', 'all day'));
+      const row = h('div', 'mr-cal-all'); row.append(h('span', 'mr-cal-g'));
       const lanes = h('div', 'mr-cal-lanes');
       for (const x of all) {
         const a = Math.max(0, Math.min(n - 1, num(x.a) ?? 0)), b = Math.max(a, Math.min(n - 1, num(x.b) ?? a));
@@ -292,27 +303,36 @@
       }
       row.append(lanes); card.append(row);
     }
-    const body = h('div', 'mr-cal-body');
-    const hrs = h('div', 'mr-cal-hrs');
-    for (let x = h0 + 1; x < h1; x++) { const l = h('span', '', hm(x * 60) + ap(x * 60)); l.style.top = `calc(${x - h0} * var(--hr))`; hrs.append(l); }
-    const cols = h('div', 'mr-cal-cols');
-    const col = days.map((_, i) => { const c = h('div', 'mr-cal-col' + (i === 0 ? ' mr-cal-today' : '')); cols.append(c); return c; });
-    for (const x of (Array.isArray(d.events) ? d.events : []).slice(0, 60)) {
-      const i = num(x.d), s = num(x.s), e = num(x.e);
-      if (i == null || !col[i] || s == null || e == null) continue;
-      const top = Math.max(s, h0 * 60), bot = Math.min(Math.max(e, s + 15), h1 * 60);
-      if (bot <= top) continue;
-      const k = Math.max(0, num(x.k) ?? 0), m = Math.max(k + 1, num(x.n) ?? 1), t = String(x.title || 'Event');
-      const b = h('span', 'mr-cal-ev' + (bot - top < 80 ? ' mr-cal-tight' : ''));  // under ~80 min: title and time on one line
-      b.style.setProperty('--c', hex(x.c));
-      b.style.top = `calc(${(top - h0 * 60) / 60} * var(--hr))`; b.style.height = `calc(${(bot - top) / 60} * var(--hr) - 1px)`;
-      b.style.left = `calc(${k} * 100% / ${m} + 1px)`; b.style.width = `calc(100% / ${m} - 2px)`;
-      b.append(h('b', '', t), h('span', '', span(s, e)));
-      b.title = `${t} · ${span(s, e)}`;
-      col[i].append(b);
-      said.push(`${t}, ${i === 0 ? 'today' : dayName(days[i], { weekday: 'long' })} ${span(s, e)}`);
+    const evs = (Array.isArray(d.events) ? d.events : []).slice(0, 60);
+    if (!evs.length) { card.classList.add('mr-cal-flat'); }
+    else {
+      const body = h('div', 'mr-cal-body');
+      const hrs = h('div', 'mr-cal-hrs');
+      for (let x = h0 + 1; x < h1; x++) {
+        if (x % 3) continue;
+        const l = h('span', '', hm(x * 60) + ap(x * 60)); l.style.top = `calc(${x - h0} * var(--hr))`; hrs.append(l);
+      }
+      const cols = h('div', 'mr-cal-cols');
+      cols.style.setProperty('--off', (3 - (h0 % 3)) % 3);
+      const col = days.map((_, i) => { const c = h('div', 'mr-cal-col' + (i === 0 ? ' mr-cal-today' : '')); cols.append(c); return c; });
+      for (const x of evs) {
+        const i = num(x.d), s = num(x.s), e = num(x.e);
+        if (i == null || !col[i] || s == null || e == null) continue;
+        const [top, bot] = place(s, Math.max(e, s + 15), h0 * 60, h1 * 60, min);
+        if (bot <= top) continue;
+        const edge = e <= h0 * 60 || s >= h1 * 60;
+        const k = Math.max(0, num(x.k) ?? 0), m = Math.max(k + 1, num(x.n) ?? 1), t = String(x.title || 'Event');
+        const b = h('span', 'mr-cal-ev' + (bot - top < 120 ? ' mr-cal-tight' : '') + (edge ? ' mr-cal-edge' : ''));  // short: one line
+        b.style.setProperty('--c', hex(x.c));
+        b.style.top = `calc(${(top - h0 * 60) / 60} * var(--hr))`; b.style.height = `calc(${(bot - top) / 60} * var(--hr) - 1px)`;
+        b.style.left = `calc(${k} * 100% / ${m} + 1px)`; b.style.width = `calc(100% / ${m} - 2px)`;
+        b.append(h('b', '', t), h('span', '', span(s, e)));
+        b.title = `${t} · ${span(s, e)}`;
+        col[i].append(b);
+        said.push(`${t}, ${i === 0 ? 'today' : dayName(days[i], { weekday: 'long' })} ${span(s, e)}`);
+      }
+      body.append(hrs, cols); card.append(body);
     }
-    body.append(hrs, cols); card.append(body);
     card.setAttribute('aria-label', `Calendar, ${n} days from today${href ? ', opens Calendar' : ''}. ` + (said.join('. ') || 'Nothing on the calendar.'));
     return card;
   }
