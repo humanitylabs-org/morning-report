@@ -140,7 +140,7 @@ html .mr-paper ::selection, html .mr-paper::selection { background: color-mix(in
 .mr-cal-col.mr-cal-today { background: color-mix(in srgb, #7b61ec 6%, transparent); }
 .mr-cal-ev { position: absolute; box-sizing: border-box; overflow: hidden; border-radius: 5px; padding: 1px 3px 1px 4px; font-size: 10.5px; line-height: 1.2;
   background: color-mix(in srgb, var(--c) 26%, #fffdf8); border-left: 3px solid var(--c); box-shadow: 0 0 0 1px #fffdf8; }
-.mr-cal-ev b { display: block; font-weight: 650; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; hyphens: auto; }
+.mr-cal-ev b { display: block; font-weight: 650; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
 .mr-cal-ev span { display: block; color: #5a554b; font-size: 9.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mr-cal-ev.mr-cal-tight { display: flex; gap: 4px; padding-top: 0; padding-bottom: 0; }
 .mr-cal-ev.mr-cal-tight b { flex: 0 1 auto; white-space: nowrap; min-width: 0; } .mr-cal-ev.mr-cal-tight span { flex: 1 1 0; min-width: 0; }
