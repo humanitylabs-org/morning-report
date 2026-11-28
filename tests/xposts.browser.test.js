@@ -1,6 +1,6 @@
 'use strict';
-// cards.js `xposts` block (humanitylabs-org/morning-report#34, behind the x-cards switch), in a real Chromium page:
-// switch off = the block is never shown and the Watch list lines show as before; switch on = X posts are drawn as
+// cards.js `xposts` block (humanitylabs-org/morning-report#34, always on), in a real Chromium page:
+// X posts are drawn as
 // cards (avatar, name, @handle · date, whole text with line breaks and links, photo, quoted post), text items stay
 // plain lines, the text copy after the card is hidden, images only from same-box paths, no overflow at 412px.
 // node tests/xposts.browser.test.js   (PLAYWRIGHT_MODULE / CHROMIUM_PATH as in reply.browser.test.js)
@@ -22,32 +22,24 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR
     await page.addScriptTag({ content: web('cards.js') });
     await page.addScriptTag({ content: web('markdown.js') });
     assert.ok(web('cards.js').includes('function xposts('), "the generator's gate looks for `function xposts(`");
-    const draw = (switches, text) => page.evaluate(([sw, t]) => {
-      window.MorningCards.setSwitches(sw);
+    const draw = (text) => page.evaluate((t) => {
       const out = document.getElementById('out');
       out.replaceChildren(window.MorningMarkdown.render(t));
       const vis = (n) => !n.closest('[hidden]');
       const shown = (sel) => [...out.querySelectorAll(sel)].filter(vis).map((n) => n.textContent.trim());
       return { li: shown('li'), pre: shown('pre').length, raw: shown('*').some((x) => x.includes('"kind"')),
         posts: out.querySelectorAll('.mr-xp-post').length, quotes: out.querySelectorAll('.mr-xp-quote').length };
-    }, [switches, text || md]);
+    }, text || md);
 
-    // Off (and no switch state at all): exactly today's lines, the block never shows as raw JSON.
-    for (const sw of [{}, { 'x-cards': false }, null]) {
-      const off = await draw(sw);
-      assert.equal(off.posts, 0); assert.equal(off.pre, 0); assert.equal(off.raw, false);
-      assert.ok(off.li.some((t) => t.startsWith('Hermes Agent: “This is what Hermes is for.')), 'plain line shows with the switch off');
-      assert.ok(off.li.some((t) => t.startsWith('Headline: Something happened.')));
-    }
-    // On, unknown version or broken JSON: lines as today, nothing raw.
+    // Unknown version or broken JSON: lines as today, nothing raw.
     for (const bad of [md.replace('"v": 1', '"v": 2'), md.replace('{"kind": "xposts"', '{"kind": "xposts",,')]) {
-      const r = await draw({ 'x-cards': true }, bad);
+      const r = await draw(bad);
       assert.equal(r.posts, 0); assert.equal(r.raw, false); assert.equal(r.pre, 0);
       assert.ok(r.li.some((t) => t.startsWith('Hermes Agent: “This is what Hermes is for.')));
     }
 
-    // On: three X cards, one quoted post each for the first two, the text item is today's line, the copy is hidden.
-    const on = await draw({ 'x-cards': true });
+    // Three X cards, one quoted post each for the first two, the text item is today's line, the copy is hidden.
+    const on = await draw();
     assert.equal(on.posts, 3); assert.equal(on.quotes, 2); assert.equal(on.pre, 0); assert.equal(on.raw, false);
     assert.ok(!on.li.some((t) => t.startsWith('Hermes Agent: “This is')), 'flattened copy is hidden');
     assert.ok(on.li.includes('Tim Ferriss: A new episode on sleep and morning routines. source'), 'text item looks like today');

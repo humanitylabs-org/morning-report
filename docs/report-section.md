@@ -35,7 +35,7 @@ sheet on purpose (it is meant to be printed each morning), so a section is short
 | `id` | `<app id>` or `<app id>.<name>` (`[a-z0-9-]`); an app may only send its own ids. The owner's route for it is `report:<id>` |
 | `title` | the `## ` heading, at most 40 characters |
 | `lines` | up to ~5 Markdown lines (`- ` bullets, `_italic_` notes, `**bold**`, `[label](url)` links). Hard cap 8 items of 3,000 characters (a quoted post stays whole); a two-space continuation line (`  _Why it matters: ..._`) and blank lines belong to the item above, at most 20 lines in all; headings, fences, comments and rules are dropped |
-| `card` | optional fenced card the report knows how to draw (`health`, `portfolio`, `selling`, `bets`, `odds`, `xposts` behind the `x-cards` switch; schemas at the top of each renderer in `web/cards.js`), drawn above the lines |
+| `card` | optional fenced card the report knows how to draw (`health`, `portfolio`, `selling`, `bets`, `odds`, `xposts`; schemas at the top of each renderer in `web/cards.js`), drawn above the lines |
 | `link` | the app, a same-origin path (`/<app>/`) or https URL; the heading links to it |
 | `final` | `false` while the content may still change today (e.g. last night's sleep is still being scored). Default `true` |
 | `wait` | `true` if the report's final version should wait for this section to be final (Health). Default `false` |

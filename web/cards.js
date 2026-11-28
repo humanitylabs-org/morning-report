@@ -336,7 +336,7 @@
     card.setAttribute('aria-label', `Calendar, ${n} days from today${href ? ', opens Calendar' : ''}. ` + (said.join('. ') || 'Nothing on the calendar.'));
     return card;
   }
-  /* X posts (Watch list, behind the x-cards switch, morning-report#34): each X post drawn the way it looks on X.
+  /* X posts (Watch list, morning-report#34): each X post drawn the way it looks on X.
    *   ```xposts {"kind":"xposts","v":1,"items":[
    *     {"type":"x","source","url","why","post":{"name","handle","avatar","url","date","text","photos":[{"url","w","h"}],
    *        "videos":[{"thumb","w","h"}],"quote":{...same fields, no nested quote}}},
@@ -430,15 +430,9 @@
     return list;
   }
   const kinds = { portfolio, selling, health, bets, odds, calendar, xposts };
-  /* Cards behind an app switch (wizard.app-switches/1, served by the box; the report response carries the owner's
-   * state). Switch off, or a version this app does not know: the block renders as nothing (never the raw JSON) and the
-   * text lines after it show as before. Switch on: the card is drawn and settle() hides the lines after it. */
-  const gated = { xposts: 'x-cards' };
+  /* Cards with a versioned schema: a version this app does not know, or broken JSON, renders as nothing (never the raw
+   * JSON) and the text lines after it show as before. A known version is drawn and settle() hides the lines after it. */
   const known = { xposts: (d) => d.v === 1 && Array.isArray(d.items) };
-  let on = new Set();
-  function setSwitches(map) {
-    on = new Set(map && typeof map === 'object' ? Object.keys(map).filter((k) => map[k] === true) : []);
-  }
   /* A Polymarket section that carries no bets/odds block (an edition written before the generator saw this app's
    * cards, morning-report#22) says so under its heading, so a missing table never looks broken. */
   const PM_WAIT = 'No table in this edition: it was written before Morning Report could draw one. The table starts with the next report.';
@@ -466,7 +460,6 @@
   /* Returns a node for a fenced block: a card for a known `lang`, else <pre>. */
   function render(lang, text) {
     const off = () => { const n = h('div', 'mr-card-off'); n.hidden = true; return n; };
-    if (gated[lang] && !on.has(gated[lang])) return off();
     if (known[lang]) {
       try { const d = JSON.parse(text); return d && typeof d === 'object' && known[lang](d) ? kinds[lang](d) : off(); } catch (e) { return off(); }
     }
@@ -475,5 +468,5 @@
     }
     const pre = h('pre', 'mr-pre'); pre.append(h('code', '', text)); return pre;
   }
-  window.MorningCards = { render, settle, setSwitches, kinds: Object.keys(kinds) };
+  window.MorningCards = { render, settle, kinds: Object.keys(kinds) };
 })();

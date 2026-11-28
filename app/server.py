@@ -96,8 +96,7 @@ def get_report(day=None):
     text = _read(idx[day]['md']).decode('utf-8', 'replace')
     i = days.index(day)
     return {'date': day, 'title': _title(text), 'markdown': text, 'pdf': 'pdf' in idx[day],
-            'older': days[i - 1] if i > 0 else None, 'newer': days[i + 1] if i + 1 < len(days) else None,
-            'switches': {s['id']: s['on'] for s in switches_doc()['switches']}}
+            'older': days[i - 1] if i > 0 else None, 'newer': days[i + 1] if i + 1 < len(days) else None}
 
 
 # Read state (server-side, so badge, inbox and every device agree): the newest edition the owner has seen.
@@ -377,12 +376,7 @@ import threading as _sw_threading
 from pathlib import Path as _SwPath
 from urllib.parse import urlsplit as _sw_urlsplit
 
-SWITCHES = [
-    {'id': 'x-cards', 'name': 'X posts as cards',
-     'description': 'Draw Watch list X posts the way they look on X: avatar, name, @handle, date, the full text, '
-                    'the photo and a quoted post inside the card, instead of one flattened line.',
-     'default': False, 'issues': ['humanitylabs-org/morning-report#34']},
-]
+SWITCHES = []
 _SW_CONTRACT = 'wizard.app-switches/1'
 _SW_ROUTE = _sw_re.compile(r'(?:/[a-z0-9][a-z0-9-]{0,62})?/api/switches/?')
 _SW_LOCAL = {'localhost', '127.0.0.1', '::1', '[::1]', '0.0.0.0'}
@@ -514,7 +508,7 @@ wizard_switches_install(Handler)
 
 
 def prune_switches():
-    """Drop stored values for switches that are gone (e.g. polymarket-cards, always on since morning-report#22)."""
+    """Drop stored values for switches that are gone (polymarket-cards and x-cards, always on since morning-report#22 and #34)."""
     with _sw_lock:
         saved = _sw_saved()
         ids = {s['id'] for s in SWITCHES}
