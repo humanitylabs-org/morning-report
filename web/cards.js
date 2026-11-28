@@ -251,7 +251,72 @@
     }).sort((x, y) => y.k[0] - x.k[0] || y.k[1] - x.k[1]);
     return pmTable('mr-odds', [dates[0] ? short(dates[0]) : '', '24h', dates[1] ? short(dates[1]) : ''], rows, '');
   }
-  const kinds = { portfolio, selling, health, bets, odds };
+
+  /* Calendar: a static 3-day time grid (today first), drawn like the Calendar app's 3 Day view: day heads, an
+   * all-day row, hour lines and one tinted block per event in its calendar's colour. The whole card opens Calendar.
+   *   {"kind":"calendar","v":1,"days":["YYYY-MM-DD",..],"from":7,"to":22,"link":"/wizard-calendar/",
+   *    "allDay":[{"a":0,"b":1,"row":0,"title","c":"#hex"}],
+   *    "events":[{"d":0,"s":600,"e":750,"k":0,"n":1,"title","c":"#hex"}]}
+   * d/a/b index into days (a..b inclusive); s/e are minutes from that day's midnight; k of n is the event's lane
+   * among the events it overlaps (worked out by the generator, so the app and the PDF agree). */
+  const hex = (c) => (typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c : '#9d85ff');
+  const hm = (m) => { const h = Math.floor(m / 60) % 24, mm = m % 60, h12 = h % 12 || 12; return mm ? `${h12}:${String(mm).padStart(2, '0')}` : String(h12); };
+  const ap = (m) => (Math.floor(m / 60) % 24 < 12 ? 'am' : 'pm');
+  const span = (s, e) => (ap(s) === ap(e) ? `${hm(s)}–${hm(e)}${ap(e)}` : `${hm(s)}${ap(s)}–${hm(e)}${ap(e)}`);
+  function calendar(d) {
+    const days = (Array.isArray(d.days) ? d.days : []).filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(String(x))).slice(0, 7);
+    const n = Math.max(days.length, 1);
+    const h0 = Math.max(0, Math.min(23, Math.floor(num(d.from) ?? 7))), h1 = Math.max(h0 + 1, Math.min(24, Math.ceil(num(d.to) ?? 22)));
+    const href = localPath(d.link) || safeUrl(d.link || '');
+    const card = h(href ? 'a' : 'section', 'mr-card mr-cal');
+    if (href) { card.href = href; card.target = '_blank'; card.rel = 'noopener'; }
+    card.style.setProperty('--n', n); card.style.setProperty('--hours', h1 - h0);
+    const said = [];
+    const head = h('div', 'mr-cal-head'); head.append(h('span', 'mr-cal-g'));
+    days.forEach((iso, i) => {
+      const c = h('span', 'mr-cal-day' + (i === 0 ? ' mr-cal-today' : ''));
+      c.append(h('span', 'mr-cal-w', i === 0 ? 'Today' : dayName(iso, { weekday: 'short' })), h('span', 'mr-cal-n', dayName(iso, { day: 'numeric' })));
+      head.append(c);
+    });
+    card.append(head);
+    const all = (Array.isArray(d.allDay) ? d.allDay : []).slice(0, 12);
+    if (all.length) {
+      const row = h('div', 'mr-cal-all'); row.append(h('span', 'mr-cal-g', 'all day'));
+      const lanes = h('div', 'mr-cal-lanes');
+      for (const x of all) {
+        const a = Math.max(0, Math.min(n - 1, num(x.a) ?? 0)), b = Math.max(a, Math.min(n - 1, num(x.b) ?? a));
+        const t = String(x.title || 'Event'), el = h('span', 'mr-cal-ad', t);
+        el.style.setProperty('--c', hex(x.c)); el.style.gridColumn = `${a + 1} / ${b + 2}`; el.style.gridRow = String((num(x.row) ?? 0) + 1);
+        el.title = t; lanes.append(el);
+        said.push(`${t}, all day ${days.slice(a, b + 1).map((iso, j) => (a + j === 0 ? 'today' : dayName(iso, { weekday: 'long' }))).join(' to ')}`);
+      }
+      row.append(lanes); card.append(row);
+    }
+    const body = h('div', 'mr-cal-body');
+    const hrs = h('div', 'mr-cal-hrs');
+    for (let x = h0 + 1; x < h1; x++) { const l = h('span', '', hm(x * 60) + ap(x * 60)); l.style.top = `calc(${x - h0} * var(--hr))`; hrs.append(l); }
+    const cols = h('div', 'mr-cal-cols');
+    const col = days.map((_, i) => { const c = h('div', 'mr-cal-col' + (i === 0 ? ' mr-cal-today' : '')); cols.append(c); return c; });
+    for (const x of (Array.isArray(d.events) ? d.events : []).slice(0, 60)) {
+      const i = num(x.d), s = num(x.s), e = num(x.e);
+      if (i == null || !col[i] || s == null || e == null) continue;
+      const top = Math.max(s, h0 * 60), bot = Math.min(Math.max(e, s + 15), h1 * 60);
+      if (bot <= top) continue;
+      const k = Math.max(0, num(x.k) ?? 0), m = Math.max(k + 1, num(x.n) ?? 1), t = String(x.title || 'Event');
+      const b = h('span', 'mr-cal-ev' + (bot - top < 45 ? ' mr-cal-tight' : ''));
+      b.style.setProperty('--c', hex(x.c));
+      b.style.top = `calc(${(top - h0 * 60) / 60} * var(--hr))`; b.style.height = `calc(${(bot - top) / 60} * var(--hr) - 1px)`;
+      b.style.left = `calc(${k} * 100% / ${m} + 1px)`; b.style.width = `calc(100% / ${m} - 2px)`;
+      b.append(h('b', '', t), h('span', '', span(s, e)));
+      b.title = `${t} · ${span(s, e)}`;
+      col[i].append(b);
+      said.push(`${t}, ${i === 0 ? 'today' : dayName(days[i], { weekday: 'long' })} ${span(s, e)}`);
+    }
+    body.append(hrs, cols); card.append(body);
+    card.setAttribute('aria-label', `Calendar, ${n} days from today${href ? ', opens Calendar' : ''}. ` + (said.join('. ') || 'Nothing on the calendar.'));
+    return card;
+  }
+  const kinds = { portfolio, selling, health, bets, odds, calendar };
   /* A Polymarket section that carries no bets/odds block (an edition written before the generator saw this app's
    * cards, morning-report#22) says so under its heading, so a missing table never looks broken. */
   const PM_WAIT = 'No table in this edition: it was written before Morning Report could draw one. The table starts with the next report.';
