@@ -115,6 +115,38 @@ html .mr-paper ::selection, html .mr-paper::selection { background: color-mix(in
   .mr-paper .mr-selling .mr-sl-col { grid-row: 2; font-size: 12.5px; }
 }
 
+/* Calendar block (cards.js): a static 3-day grid like the Calendar app's 3 Day view, on the paper. Tapping opens Calendar. */
+.mr-paper .mr-cal { --hr: 22px; --g: 34px; --ink: #1b1a17; --line: #ece6d9; display: block; margin: 0 0 14px; color: var(--ink); text-decoration: none;
+  font: 12px/1.25 var(--font); border: 1px solid #e5dfd2; border-radius: 10px; padding: 6px 8px 8px 0; background: #fffdf8; }
+.mr-paper a.mr-cal:hover { border-color: #cfc6b3; }
+.mr-cal-head, .mr-cal-all, .mr-cal-body { display: grid; grid-template-columns: var(--g) minmax(0, 1fr); }
+.mr-cal-head { grid-template-columns: var(--g) repeat(var(--n), minmax(0, 1fr)); padding-bottom: 4px; }
+.mr-cal-g { font-size: 10px; color: #9a9488; text-align: right; padding: 3px 6px 0 0; }
+.mr-cal-day { display: flex; align-items: baseline; justify-content: center; gap: 5px; }
+.mr-cal-w { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: #6b665c; }
+.mr-cal-n { font-weight: 700; font-size: 15px; }
+.mr-cal-day.mr-cal-today .mr-cal-w { color: #6a4fd6; font-weight: 700; }
+.mr-cal-day.mr-cal-today .mr-cal-n { color: #fff; background: #7b61ec; border-radius: 999px; min-width: 24px; padding: 1px 6px; text-align: center; }
+.mr-cal-all { border-top: 1px solid var(--line); padding: 3px 0; }
+.mr-cal-lanes { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); grid-auto-rows: 20px; gap: 2px; }
+.mr-cal-ad { min-width: 0; border-radius: 5px; padding: 0 5px; font-weight: 600; font-size: 11px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background: color-mix(in srgb, var(--c) 26%, #fffdf8); border-left: 3px solid var(--c); }
+.mr-cal-body { position: relative; border-top: 1px solid var(--line); padding-top: 0; }
+.mr-cal-hrs { position: relative; height: calc(var(--hours) * var(--hr)); }
+.mr-cal-hrs span { position: absolute; right: 6px; transform: translateY(-50%); font-size: 9.5px; color: #9a9488; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mr-cal-cols { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); height: calc(var(--hours) * var(--hr));
+  background: repeating-linear-gradient(to bottom, transparent 0 calc(var(--hr) - 1px), var(--line) calc(var(--hr) - 1px) var(--hr)); }
+.mr-cal-col { position: relative; min-width: 0; border-left: 1px solid var(--line); }
+.mr-cal-col.mr-cal-today { background: color-mix(in srgb, #7b61ec 6%, transparent); }
+.mr-cal-ev { position: absolute; box-sizing: border-box; overflow: hidden; border-radius: 5px; padding: 1px 3px 1px 4px; font-size: 10.5px; line-height: 1.2;
+  background: color-mix(in srgb, var(--c) 26%, #fffdf8); border-left: 3px solid var(--c); box-shadow: 0 0 0 1px #fffdf8; }
+.mr-cal-ev b { display: block; font-weight: 650; overflow: hidden; text-overflow: ellipsis; overflow-wrap: anywhere; }
+.mr-cal-ev span { display: block; color: #5a554b; font-size: 9.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mr-cal-ev.mr-cal-tight { display: flex; gap: 4px; padding-top: 0; padding-bottom: 0; }
+.mr-cal-ev.mr-cal-tight b { flex: 0 1 auto; white-space: nowrap; min-width: 0; } .mr-cal-ev.mr-cal-tight span { flex: 1 1 0; min-width: 0; }
+@container wz-app (min-width: 600px) { .mr-paper .mr-cal { --hr: 26px; --g: 40px; } .mr-cal-ev { font-size: 11.5px; } }
+@media print { .mr-paper .mr-cal { break-inside: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+
 /* Health block (cards.js): traffic-light tiles side by side, one plain line, a 7-day strip. One scale for every metric:
    green good, yellow okay, red needs attention, grey no data; muted to sit on the paper. */
 .mr-paper .mr-health { --g: #5f9a52; --y: #d9a83a; --r: #c4513b; --x: #d4cdbd; --ink: #1b1a17;
