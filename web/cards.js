@@ -251,7 +251,110 @@
     }).sort((x, y) => y.k[0] - x.k[0] || y.k[1] - x.k[1]);
     return pmTable('mr-odds', [dates[0] ? short(dates[0]) : '', '24h', dates[1] ? short(dates[1]) : ''], rows, '');
   }
-  const kinds = { portfolio, selling, health, bets, odds };
+
+  /* X posts (Watch list, behind the x-cards switch, morning-report#34): each X post drawn the way it looks on X.
+   *   ```xposts {"kind":"xposts","v":1,"items":[
+   *     {"type":"x","source","url","why","post":{"name","handle","avatar","url","date","text","photos":[{"url","w","h"}],
+   *        "videos":[{"thumb","w","h"}],"quote":{...same fields, no nested quote}}},
+   *     {"type":"text","source","url","why","text"}]}
+   * One list item per entry, like the plain lines it replaces: the bold source, then for an X post a card (round
+   * avatar, name, @handle · date, the whole text with its line breaks and live links, the first photo, the quoted
+   * post nested inside, a small source link) and the italic Why it matters line. A text entry is today's line.
+   * Images load only from same-box paths (the News app's /news/api/media/...), never from x.com or twimg.com;
+   * links open only http(s). Nothing is clamped or cut. */
+  const webUrl = (u) => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.href : null; } catch (e) { return null; } };
+  const ext = (a, url) => { a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; };
+  function richText(cls, text) {
+    const p = h('p', cls), s = String(text || '');
+    const re = /https?:\/\/[^\s<>"]+/g;
+    let last = 0, m;
+    while ((m = re.exec(s))) {
+      let u = m[0].replace(/[.,;:!?)\]}'"»”’]+$/, '');
+      const href = webUrl(u);
+      if (!href) continue;
+      if (m.index > last) p.append(s.slice(last, m.index));
+      p.append(ext(h('a', '', u), href));
+      last = m.index + u.length; re.lastIndex = last;
+    }
+    if (last < s.length) p.append(s.slice(last));
+    return p;
+  }
+  const xDate = (iso) => {
+    const t = Date.parse(String(iso || ''));
+    if (!isFinite(t)) return '';
+    const d = new Date(t), same = d.getFullYear() === new Date().getFullYear();
+    return d.toLocaleDateString('en-GB', same ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
+  };
+  function xHead(p, size) {
+    const head = h('div', 'mr-xp-head');
+    const src = localPath(p.avatar);
+    const name = String(p.name || p.handle || '').slice(0, 120);
+    if (src) { const im = h('img', 'mr-xp-av'); im.src = src; im.alt = ''; im.width = size; im.height = size; im.loading = 'lazy'; im.decoding = 'async'; head.append(im); }
+    else { const ph = h('span', 'mr-xp-av mr-xp-av-none', name.slice(0, 1).toUpperCase()); ph.setAttribute('aria-hidden', 'true'); head.append(ph); }
+    const who = h('span', 'mr-xp-who');
+    who.append(h('b', 'mr-xp-name', name));
+    const meta = [p.handle ? '@' + String(p.handle).replace(/^@/, '').slice(0, 60) : '', xDate(p.date)].filter(Boolean).join(' · ');
+    if (meta) who.append(h('span', 'mr-xp-meta', meta));
+    head.append(who);
+    return head;
+  }
+  function xMedia(p, url) {
+    const ph = (Array.isArray(p.photos) ? p.photos : []).find((x) => x && localPath(x.url));
+    const vd = ph ? null : (Array.isArray(p.videos) ? p.videos : []).find((x) => x && localPath(x.thumb));
+    const m = ph || vd;
+    if (!m) return null;
+    const box = url ? ext(h('a', 'mr-xp-photo' + (vd ? ' mr-xp-video' : '')), url) : h('span', 'mr-xp-photo' + (vd ? ' mr-xp-video' : ''));
+    const im = h('img'); im.src = localPath(ph ? ph.url : vd.thumb); im.alt = (vd ? 'Video from ' : 'Photo from ') + String(p.name || p.handle || 'the post');
+    im.loading = 'lazy'; im.decoding = 'async';
+    if (num(m.w) > 0 && num(m.h) > 0) { im.width = m.w; im.height = m.h; }
+    box.append(im);
+    return box;
+  }
+  function xPost(p, link, nested) {
+    const url = webUrl(p.url || '') || link;
+    const card = h(nested ? 'div' : 'article', nested ? 'mr-xp-quote' : 'mr-xp-post');
+    card.append(xHead(p, nested ? 20 : 28));
+    if (p.text) card.append(richText('mr-xp-text', p.text));
+    const media = xMedia(p, url);
+    if (media) card.append(media);
+    if (!nested && p.quote && typeof p.quote === 'object') card.append(xPost(p.quote, null, true));
+    return card;
+  }
+  function xposts(d) {
+    const list = h('ul', 'mr-card mr-xposts');
+    for (const it of (Array.isArray(d.items) ? d.items : []).slice(0, 20)) {
+      if (!it || typeof it !== 'object') continue;
+      const li = h('li', 'mr-xp-item'), url = webUrl(it.url || '');
+      const source = String(it.source || '').slice(0, 120);
+      const post = it.type === 'x' && it.post && typeof it.post === 'object' ? it.post : null;
+      if (post) {
+        li.classList.add('mr-xp-x');
+        if (source) li.append(h('strong', 'mr-xp-src', source));
+        const card = xPost(post, url, false);
+        if (url) { const a = ext(h('a', 'mr-xp-link', 'source'), url); card.append(a); }
+        li.append(card);
+      } else {
+        if (source) li.append(h('strong', '', source + ':'), ' ');
+        li.append(String(it.text || ''));
+        if (url) li.append(' ', ext(h('a', '', 'source'), url));
+      }
+      const why = String(it.why || '').trim().replace(/\.+$/, '');
+      if (why && post) { const w = h('p', 'mr-xp-why'); w.append(h('em', '', 'Why it matters: ' + why + '.')); li.append(w); }
+      else if (why) li.append(' ', h('em', '', 'Why it matters: ' + why + '.'));
+      list.append(li);
+    }
+    return list;
+  }
+  const kinds = { portfolio, selling, health, bets, odds, xposts };
+  /* Cards behind an app switch (wizard.app-switches/1, served by the box; the report response carries the owner's
+   * state). Switch off, or a version this app does not know: the block renders as nothing (never the raw JSON) and the
+   * text lines after it show as before. Switch on: the card is drawn and settle() hides the lines after it. */
+  const gated = { xposts: 'x-cards' };
+  const known = { xposts: (d) => d.v === 1 && Array.isArray(d.items) };
+  let on = new Set();
+  function setSwitches(map) {
+    on = new Set(map && typeof map === 'object' ? Object.keys(map).filter((k) => map[k] === true) : []);
+  }
   /* A Polymarket section that carries no bets/odds block (an edition written before the generator saw this app's
    * cards, morning-report#22) says so under its heading, so a missing table never looks broken. */
   const PM_WAIT = 'No table in this edition: it was written before Morning Report could draw one. The table starts with the next report.';
@@ -264,10 +367,11 @@
       if (!card) hd.after(h('p', 'mr-pm-wait', PM_WAIT));
     }
   }
-  /* After a render: hide the siblings after each bets/odds card, up to the next h1/h2 (the generator's text copy). */
+  /* After a render: hide the siblings after each bets/odds/xposts card, up to the next h1/h2 (the generator's text copy). */
+  const TEXT_COPY = ['mr-bets', 'mr-odds', 'mr-xposts'];
   function settle(root) {
     pmWait(root);
-    for (const card of [...root.children].filter((n) => n.classList.contains('mr-bets') || n.classList.contains('mr-odds'))) {
+    for (const card of [...root.children].filter((n) => TEXT_COPY.some((c) => n.classList.contains(c)))) {
       for (let n = card.nextElementSibling; n && !/^H[12]$/.test(n.tagName); n = n.nextElementSibling) {
         if (n.classList.contains('mr-card')) break;
         n.hidden = true; n.classList.add('mr-card-text');
@@ -277,10 +381,15 @@
   }
   /* Returns a node for a fenced block: a card for a known `lang`, else <pre>. */
   function render(lang, text) {
+    const off = () => { const n = h('div', 'mr-card-off'); n.hidden = true; return n; };
+    if (gated[lang] && !on.has(gated[lang])) return off();
+    if (known[lang]) {
+      try { const d = JSON.parse(text); return d && typeof d === 'object' && known[lang](d) ? kinds[lang](d) : off(); } catch (e) { return off(); }
+    }
     if (kinds[lang]) {
       try { const d = JSON.parse(text); if (d && typeof d === 'object') return kinds[lang](d); } catch (e) { /* fall through */ }
     }
     const pre = h('pre', 'mr-pre'); pre.append(h('code', '', text)); return pre;
   }
-  window.MorningCards = { render, settle, kinds: Object.keys(kinds) };
+  window.MorningCards = { render, settle, setSwitches, kinds: Object.keys(kinds) };
 })();

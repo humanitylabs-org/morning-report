@@ -243,3 +243,30 @@ html .mr-paper ::selection, html .mr-paper::selection { background: color-mix(in
   .mr-paper .mr-hl-link { padding-block: 12px; margin-block: -12px; }
   .mr-day .mr-step { min-width: 40px; }
 }
+
+/* X posts (cards.js xposts, x-cards switch, morning-report#34): each post as it looks on X, in the sheet's ink and
+   cream. The sheet stays paper-white in every skin, so the card uses the paper's own colours, not the skin's. */
+.mr-paper .mr-xposts { --xp-line: #e3dccd; --xp-fill: #fffffc; --xp-grey: #6b665c; margin: 0 0 10px; }
+.mr-paper .mr-xp-item { margin: 0 0 12px; }
+.mr-paper .mr-xp-x { list-style: none; margin-left: -22px; }
+.mr-paper .mr-xp-src { display: block; margin: 0 0 4px; font-size: 13.5px; }
+.mr-paper .mr-xp-post { position: relative; border: 1px solid var(--xp-line); border-radius: 12px; padding: 12px; background: var(--xp-fill);
+  overflow-wrap: anywhere; break-inside: avoid; page-break-inside: avoid; }
+.mr-paper .mr-xp-head { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0 0 6px; }
+.mr-paper .mr-xp-av { flex: none; width: 28px; height: 28px; border-radius: 50%; object-fit: cover; background: #ece6d9; }
+.mr-paper .mr-xp-av-none { display: inline-grid; place-items: center; font: 700 13px/1 var(--font); color: var(--xp-grey); }
+.mr-paper .mr-xp-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; min-width: 0; line-height: 1.25; }
+.mr-paper .mr-xp-name { font-weight: 700; }
+.mr-paper .mr-xp-meta { color: var(--xp-grey); font-size: .92em; }
+.mr-paper .mr-xp-text { margin: 0 0 8px; white-space: pre-wrap; line-height: 1.45; }
+.mr-paper .mr-xp-text:last-child { margin-bottom: 0; }
+.mr-paper .mr-xp-photo { display: block; margin: 0 0 8px; border-radius: 10px; overflow: hidden; border: 1px solid var(--xp-line); line-height: 0; }
+.mr-paper .mr-xp-photo img { display: block; width: 100%; height: auto; max-height: 260px; object-fit: cover; }
+.mr-paper .mr-xp-quote { margin: 0 0 8px; border: 1px solid var(--xp-line); border-radius: 10px; padding: 10px; font-size: .9em; background: #fffdf8; }
+.mr-paper .mr-xp-quote .mr-xp-av { width: 20px; height: 20px; font-size: 11px; }
+.mr-paper .mr-xp-quote .mr-xp-head { margin-bottom: 4px; }
+.mr-paper .mr-xp-quote .mr-xp-photo img { max-height: 200px; }
+.mr-paper .mr-xp-quote > :last-child, .mr-paper .mr-xp-post > :last-child { margin-bottom: 0; }
+.mr-paper .mr-xp-link { display: inline-block; font-size: 12.5px; color: var(--xp-grey); }
+.mr-paper .mr-xp-why { margin: 6px 0 0; }
+@media print { .mr-paper .mr-xp-post, .mr-paper .mr-xp-quote { break-inside: avoid; page-break-inside: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
