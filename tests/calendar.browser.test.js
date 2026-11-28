@@ -8,13 +8,14 @@ const web = path.join(__dirname, '..', 'web');
 const src = fs.readFileSync(path.join(web, 'cards.js'), 'utf8');
 const css = fs.readFileSync(path.join(web, 'styles.css'), 'utf8');
 const block = {
-  kind: 'calendar', v: 1, days: ['2026-01-03', '2026-01-04', '2026-01-05'], from: 7, to: 23, link: '/some-calendar/',
+  kind: 'calendar', v: 1, days: ['2026-01-03', '2026-01-04', '2026-01-05'], from: 7, to: 23, min: 60, link: '/some-calendar/',
   allDay: [{ a: 0, b: 1, row: 0, title: 'Trip', c: '#59c7dc' }, { a: 2, b: 2, row: 0, title: 'Holiday', c: '#60d5a0' }],
   events: [
     { d: 0, s: 600, e: 750, k: 0, n: 1, title: 'Long one', c: '#9d85ff' },
     { d: 2, s: 390, e: 840, k: 0, n: 2, title: 'Office', c: '#59c7dc' },
     { d: 2, s: 780, e: 810, k: 1, n: 2, title: 'Sprints', c: '#9d85ff' },
     { d: 1, s: 1350, e: 1380, k: 0, n: 1, title: 'Wind down', c: 'red;background:url(x)' },
+    { d: 1, s: 180, e: 240, k: 0, n: 1, title: 'Pay rent', c: '#9d85ff' },
     { d: 9, s: 600, e: 660, k: 0, n: 1, title: 'No such day', c: '#9d85ff' },
   ],
 };
@@ -40,7 +41,9 @@ const block = {
         evs: evs.map((x) => [cols.indexOf(x.parentElement), x.querySelector('b').textContent, x.querySelector('span').textContent, x.style.getPropertyValue('--c')]),
         boxes: evs.map(box), colBox: cols.map(box),
         label: card.getAttribute('aria-label'),
+        edge: evs.map((x) => x.classList.contains('mr-cal-edge')), cardH: box(card)[3],
         evil, bad: put('calendar', '{nope').tagName, empty: put('calendar', '{}').className,
+        flat: (() => { const c = put('calendar', JSON.stringify({ ...b, events: [] })); return [c.querySelector('.mr-cal-body'), box(c)[3]]; })(),
         kinds: window.MorningCards.kinds,
       };
     }, block);
@@ -49,12 +52,17 @@ const block = {
     assert.equal(r.cls, 'mr-card mr-cal');
     assert.deepEqual(r.heads, ['Today3', 'Sun4', 'Mon5']);
     assert.deepEqual(r.todayCol, [true, false, false]);
-    assert.equal(r.hours.length, 15);  // 8am..10pm between a 7am top and an 11pm bottom
-    assert.equal(r.hours[0], '8am'); assert.equal(r.hours[4], '12pm'); assert.equal(r.hours.at(-1), '10pm');
+    assert.deepEqual(r.hours, ['9am', '12pm', '3pm', '6pm', '9pm'], 'thin rows, a label every three hours');
     assert.deepEqual(r.ad, [['Trip', '1 / 3'], ['Holiday', '3 / 4']]);
     assert.deepEqual(r.evs, [[0, 'Long one', '10am–12:30pm', '#9d85ff'], [1, 'Wind down', '10:30–11pm', '#9d85ff'],
-      [2, 'Office', '6:30am–2pm', '#59c7dc'], [2, 'Sprints', '1–1:30pm', '#9d85ff']], 'bad colour falls back, unknown day dropped');
-    const [long, , office, sprints] = r.boxes, hr = 22;
+      [1, 'Pay rent', '3–4am', '#9d85ff'], [2, 'Office', '6:30am–2pm', '#59c7dc'], [2, 'Sprints', '1–1:30pm', '#9d85ff']],
+      'bad colour falls back, unknown day dropped');
+    const [long, wind, rent, office, sprints] = r.boxes, hr = 11;
+    assert.deepEqual(r.edge, [false, false, true, false, false], 'only the 3am reminder is an edge marker');
+    assert.ok(Math.abs(rent[1] - r.colBox[1][1]) <= 1 && Math.abs(rent[3] - hr) <= 2, '3am reminder pinned to the top edge, an hour tall');
+    assert.ok(Math.abs(wind[3] - hr) <= 2 && Math.abs(wind[1] + wind[3] - (r.colBox[1][1] + r.colBox[1][3])) <= 2, 'short event drawn an hour tall, inside the grid');
+    assert.ok(r.cardH <= 250, `compact: the card is at most ~250px on a phone (${r.cardH})`);
+    assert.equal(r.flat[0], null, 'no timed events: no grid');
     assert.ok(Math.abs(long[3] - 2.5 * hr) <= 2, `10:00-12:30 is 2.5 hours tall (${long[3]})`);
     assert.ok(Math.abs(long[1] - r.colBox[0][1] - 3 * hr) <= 1, '10:00 sits three hours below a 7am top');
     assert.ok(office[2] < r.colBox[2][2] / 2 + 1 && sprints[0] >= office[0] + office[2], 'overlapping events sit side by side');
@@ -62,7 +70,7 @@ const block = {
     assert.match(r.label, /Trip, all day today to Sunday/);
     assert.deepEqual(r.evil, ['SECTION', 'SECTION', 'SECTION'], 'unsafe links: no anchor');
     assert.equal(r.bad, 'PRE');
-    assert.equal(r.empty, 'mr-card mr-cal');
+    assert.equal(r.empty, 'mr-card mr-cal mr-cal-flat');
     assert.ok(r.kinds.includes('calendar'));
     console.log('calendar.browser.test: ok');
   } finally {
