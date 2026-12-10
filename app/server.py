@@ -20,7 +20,7 @@ REPORTS = Path(os.environ.get('REPORTS_DIR', '/reports'))
 DATA = Path(os.environ.get('DATA_DIR', '/data'))
 SEEN_FILE = 'seen.json'
 APP_ID = 'morning-report'
-VERSION = '0.10.18'
+VERSION = '0.10.19'
 PREFIX = '/' + APP_ID
 MAX_BYTES = 16 * 1024 * 1024
 NAME = re.compile(r'^[A-Za-z0-9_.-]*?(\d{4}-\d{2}-\d{2})(-mobile)?\.(md|pdf)$')
@@ -262,13 +262,20 @@ class Handler(BaseHTTPRequestHandler):
             self.send(403, {'error': 'Unknown host.'})
             return True
         origin = (self.headers.get('Origin') or '').lower()
-        if origin and origin not in TRUSTED_ORIGINS:
+        if origin and origin not in TRUSTED_ORIGINS and not (origin == 'null' and self.page_file()):
             self.send(403, {'error': 'Cross-origin request refused.'})
             return True
         if write and not origin and (self.headers.get('Sec-Fetch-Site') or '') == 'cross-site':
             self.send(403, {'error': 'Cross-origin request refused.'})
             return True
         return False
+
+    def page_file(self):
+        """A GET/HEAD of one of the page's own script/style/icon files. Wizard's sealed app windows (browser boundary,
+        wizard-os#133) load them from an opaque origin, and Chromium names it `Origin: null` even on a plain script or
+        stylesheet load; they hold no data, so that may load them. The page, the API and writes keep the rule."""
+        name = self.route()[1:]
+        return self.command in ('GET', 'HEAD') and '/' not in name and Path(name).suffix in ('.js', '.css', '.svg')
 
     def send(self, code, body=None, content_type='application/json', extra=None):
         b = body if isinstance(body, bytes) else b'' if body is None else json.dumps(body).encode()
