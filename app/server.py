@@ -1,13 +1,20 @@
-"""Morning Report: a read-only reader for dated Markdown/PDF reports in one folder.
+"""Morning Report: a reader for dated Markdown/PDF reports in one folder.
 
-Stdlib only. The folder is mounted read-only at REPORTS_DIR. File names follow
+Stdlib only. The folder is mounted at REPORTS_DIR. File names follow
 <anything>-YYYY-MM-DD.md and optional <anything>-YYYY-MM-DD[-mobile].pdf. The app never
-writes reports, never takes a path from a request, and never follows symlinks. Its only
-write is the owner's read state: the newest edition seen, one small JSON file in DATA_DIR.
+takes a path from a request and never follows symlinks. It writes the owner's read state
+(small JSON files in DATA_DIR) and, only while the owner's report-save switch is on, the
+editions an agent hands it with report_save.
 """
+import base64
+import binascii
+import datetime
+import hashlib
 import json
 import os
 import re
+import stat
+import sys
 import tempfile
 import threading
 import time
@@ -19,10 +26,15 @@ ROOT = Path(__file__).resolve().parent.parent if '__file__' in globals() else Pa
 REPORTS = Path(os.environ.get('REPORTS_DIR', '/reports'))
 DATA = Path(os.environ.get('DATA_DIR', '/data'))
 SEEN_FILE = 'seen.json'
+SAVED_FILE = 'saved.json'
 APP_ID = 'morning-report'
 VERSION = '0.10.20'
 PREFIX = '/' + APP_ID
 MAX_BYTES = 16 * 1024 * 1024
+MAX_REQUEST = 65536
+MAX_SAVE_REQUEST = 5 * 1024 * 1024  # a little over the 4 MiB the Agent Service's gateway lets through
+SAVE_SWITCH = 'report-save'
+APP_USER = 1000  # uid and gid the app runs as
 NAME = re.compile(r'^[A-Za-z0-9_.-]*?(\d{4}-\d{2}-\d{2})(-mobile)?\.(md|pdf)$')
 DATE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
 STATIC_TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -38,7 +50,7 @@ def _index():
     """{date: {'md': name, 'pdf': name}}; mobile PDFs win over plain ones."""
     out = {}
     try:
-        entries = list(os.scandir(REPORTS))
+        entries = sorted(os.scandir(REPORTS), key=lambda e: e.name)  # two files for one day: always the same one
     except FileNotFoundError:
         return out
     for e in entries:
@@ -112,21 +124,39 @@ def read_seen():
     return v if isinstance(v, str) and DATE.match(v) else ''
 
 
-def _write_seen(day):
-    DATA.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix='.seen-', dir=DATA)
+def _unlink(path):
     try:
-        with os.fdopen(fd, 'w', encoding='utf-8') as f:
-            json.dump({'seen': day, 'at': int(time.time())}, f)
+        os.unlink(path)
+    except OSError:
+        pass
+
+
+def _stage(folder, data):
+    """Write data to a new hidden file in folder, on disk; os.replace() then puts it in place in one step."""
+    fd, tmp = tempfile.mkstemp(prefix='.mr-', suffix='.tmp', dir=folder)
+    try:
+        with os.fdopen(fd, 'wb') as f:
+            f.write(data)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, DATA / SEEN_FILE)
     except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
+        _unlink(tmp)
         raise
+    return tmp
+
+
+def _write_json(name, value):
+    DATA.mkdir(parents=True, exist_ok=True)
+    tmp = _stage(DATA, json.dumps(value).encode())
+    try:
+        os.replace(tmp, DATA / name)
+    except BaseException:
+        _unlink(tmp)
+        raise
+
+
+def _write_seen(day):
+    _write_json(SEEN_FILE, {'seen': day, 'at': int(time.time())})
 
 
 def mark_seen(day):
@@ -204,6 +234,133 @@ def inbox_act(body):
     return {'ok': True}
 
 
+# Saving an edition (morning-report#49), only while the owner's report-save switch is on.
+_save_lock = threading.Lock()
+EDITION = re.compile(r'<!--\s*mr:edition\s+(\{.*?\})\s*-->', re.S)
+
+
+def _stage_of(text):
+    """'draft' or 'final' from the edition's own mr:edition note (docs/report-section.md); '' without one."""
+    m = EDITION.search(text)
+    try:
+        stage = json.loads(m.group(1)).get('stage') if m else ''
+    except (ValueError, AttributeError):
+        return ''
+    return stage if stage in ('draft', 'final') else ''
+
+
+def _saved():
+    """{date: {'final': bool, 'sha256': of the Markdown it is about}} for the editions saved here."""
+    try:
+        v = json.loads((DATA / SAVED_FILE).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    return v if isinstance(v, dict) else {}
+
+
+def _is_final(day, name):
+    """Whether the stored edition is final: as it was saved here, else what its own note says."""
+    data = _read(name)
+    rec = _saved().get(day)
+    if isinstance(rec, dict) and rec.get('sha256') == hashlib.sha256(data).hexdigest():
+        return rec.get('final') is True
+    return _stage_of(data.decode('utf-8', 'replace')) == 'final'
+
+
+def _save_day(day):
+    try:
+        if not isinstance(day, str) or not DATE.match(day):
+            raise ValueError
+        d = datetime.date.fromisoformat(day)
+    except ValueError:
+        raise Problem(400, 'date must be a real day as YYYY-MM-DD.')
+    # A mistyped year would stay the newest edition for good. Tomorrow in UTC is already today in the far east.
+    if d > datetime.datetime.now(datetime.timezone.utc).date() + datetime.timedelta(days=1):
+        raise Problem(400, f'{day} is in the future; nothing was saved.')
+    return day
+
+
+def _pdf_bytes(text):
+    if not isinstance(text, str):
+        raise Problem(400, 'pdf_base64 must be the PDF file as base64 text.')
+    try:
+        data = base64.b64decode(''.join(text.split()), validate=True)
+    except (binascii.Error, ValueError):
+        raise Problem(400, 'pdf_base64 is not valid base64; nothing was saved.')
+    if not data.startswith(b'%PDF-'):
+        raise Problem(400, 'pdf_base64 is not a PDF file; nothing was saved.')
+    if b'%%EOF' not in data[-1024:]:
+        raise Problem(400, 'The PDF is cut off (its end is missing); nothing was saved.')
+    return data
+
+
+def save_report(args):
+    if not isinstance(args, dict):
+        raise Problem(400, 'Send date, markdown, pdf_base64 and final by name.')
+    if not switch_on(SAVE_SWITCH):
+        raise Problem(403, 'Saving reports is turned off on this Wizard. The owner can turn on "Let your agent save reports" '
+                           'for Morning Report.')
+    extra = sorted(set(args) - {'date', 'markdown', 'pdf_base64', 'final'})
+    if extra:
+        raise Problem(400, f'Unknown field: {extra[0]}.')
+    day = _save_day(args.get('date'))
+    text, pdf, final = args.get('markdown'), args.get('pdf_base64'), args.get('final')
+    if text is None and pdf is None:
+        raise Problem(400, 'Send markdown, pdf_base64 or both.')
+    if text is not None and (not isinstance(text, str) or not text.strip()):
+        raise Problem(400, 'markdown must be the report text.')
+    if final is not None and not isinstance(final, bool):
+        raise Problem(400, 'final must be true or false.')
+    try:
+        md = None if text is None else text.encode('utf-8')
+    except UnicodeEncodeError:
+        raise Problem(400, 'markdown is not valid text; nothing was saved.')
+    pdf = None if pdf is None else _pdf_bytes(pdf)
+    with _save_lock:
+        try:
+            return _store(day, text, md, pdf, final)
+        except OSError as e:
+            print(f'report_save {day}: {e}', file=sys.stderr, flush=True)
+            raise Problem(503, 'Could not write to the report folder (Files > Reports/morning-report).')
+
+
+def _store(day, text, md, pdf, final):
+    slot = _index().get(day) or {}
+    if md is None and 'md' not in slot:
+        raise Problem(400, 'There is no report for that date yet: send markdown too.')
+    was_final = 'md' in slot and _is_final(day, slot['md'])
+    if final is None:
+        final = was_final if md is None else _stage_of(text) != 'draft'
+    if was_final and not final:
+        raise Problem(409, f'The report for {day} is already final, so this draft was not saved. '
+                           'Send final: true to replace it.')
+    # Take over the names the day already has (whoever wrote them), so a day never ends up with two editions.
+    # The PDF goes first: the Markdown is what makes an edition appear.
+    todo = [(slot.get('pdf') or f'{APP_ID}-{day}-mobile.pdf', pdf), (slot.get('md') or f'{APP_ID}-{day}.md', md)]
+    staged = []
+    try:
+        for name, data in todo:
+            if data is not None:
+                tmp = _stage(REPORTS, data)
+                staged.append((tmp, name))
+                os.chmod(tmp, 0o664)
+        for tmp, name in staged:
+            os.replace(tmp, REPORTS / name)
+    finally:
+        for tmp, _ in staged:
+            _unlink(tmp)
+    now = _index()
+    saved = {d: r for d, r in _saved().items() if d in now and d != day}
+    saved[day] = {'final': final, 'sha256': hashlib.sha256(_read(now[day]['md'])).hexdigest()}
+    try:
+        _write_json(SAVED_FILE, saved)
+    except OSError as e:  # the edition itself is saved; its own mr:edition note still says whether it is final
+        print(f'{SAVED_FILE}: {e}', file=sys.stderr, flush=True)
+    return {'saved': {'date': day, 'markdown': 'md' in now[day], 'pdf': 'pdf' in now[day], 'final': final,
+                      'replaced': bool(slot), 'pdf_from_earlier_save': pdf is None and 'pdf' in slot},
+            **list_reports(14)}
+
+
 TOOLS = [
     {'name': 'reports_list', 'description': 'List saved morning reports, newest first (dates and which formats exist).',
      'inputSchema': {'type': 'object', 'properties': {'limit': {'type': 'integer', 'minimum': 1}}, 'additionalProperties': False},
@@ -212,6 +369,25 @@ TOOLS = [
      'inputSchema': {'type': 'object', 'properties': {'date': {'type': 'string'}}, 'additionalProperties': False},
      'annotations': {'readOnlyHint': True}},
 ]
+SAVE_TOOL = {
+    'name': 'report_save',
+    'description': 'Save one morning report edition (Markdown, PDF or both) where the app reads it, in Files > '
+                   'Reports/morning-report. The same date is replaced in one step; a draft never replaces a final edition. '
+                   'Returns what was saved and the newest reports now listed. A whole call can be at most 4 MB, so a PDF up '
+                   'to about 2.9 MB.',
+    'inputSchema': {'type': 'object', 'properties': {
+        'date': {'type': 'string', 'description': 'The day of the edition, YYYY-MM-DD.'},
+        'markdown': {'type': 'string', 'description': 'The whole report as Markdown. Needed for a new date.'},
+        'pdf_base64': {'type': 'string', 'description': 'The PDF edition, base64. Send it with every changed report: '
+                                                        'without it the earlier PDF of that date stays.'},
+        'final': {'type': 'boolean', 'description': 'false for a draft that will be saved again, true for the finished '
+                                                    "edition. Without it: what the report's mr:edition note says, else true."}},
+        'required': ['date'], 'additionalProperties': False},
+    'annotations': {'readOnlyHint': False, 'destructiveHint': True, 'idempotentHint': True, 'openWorldHint': False}}
+
+
+def tools():
+    return TOOLS + [SAVE_TOOL] if switch_on(SAVE_SWITCH) else TOOLS
 
 
 def rpc(msg):
@@ -224,7 +400,7 @@ def rpc(msg):
         if m == 'initialize':
             r = {'protocolVersion': '2025-06-18', 'capabilities': {'tools': {}}, 'serverInfo': {'name': APP_ID, 'version': VERSION}}
         elif m == 'tools/list':
-            r = {'tools': TOOLS}
+            r = {'tools': tools()}
         elif m == 'tools/call':
             a = p.get('arguments') or {}
             n = p.get('name')
@@ -232,6 +408,8 @@ def rpc(msg):
                 value = list_reports(a.get('limit'))
             elif n == 'report_read':
                 value = get_report(a.get('date'))
+            elif n == 'report_save':
+                value = save_report(a)
             else:
                 return {'jsonrpc': '2.0', 'id': i, 'error': {'code': -32602, 'message': 'Unknown tool.'}}
             r = {'content': [{'type': 'text', 'text': json.dumps(value)}], 'structuredContent': value, 'isError': False}
@@ -346,7 +524,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(415, {'error': 'Use application/json.'})
         try:
             size = int(self.headers.get('Content-Length', '0'))
-            if not 0 < size <= 65536:
+            limit = MAX_SAVE_REQUEST if route == '/mcp' and switch_on(SAVE_SWITCH) else MAX_REQUEST
+            if not 0 < size <= limit:
                 return self.send(413, {'error': 'Request too large.'})
             body = json.loads(self.rfile.read(size))
             if route == '/api/inbox/act':
@@ -383,7 +562,12 @@ import threading as _sw_threading
 from pathlib import Path as _SwPath
 from urllib.parse import urlsplit as _sw_urlsplit
 
-SWITCHES = []
+SWITCHES = [
+    {'id': 'report-save', 'name': 'Let your agent save reports',
+     'description': 'Your agent can save a morning report (text and PDF) through this app, into Files > '
+                    'Reports/morning-report. Saving a day again replaces that day.',
+     'default': False, 'reason': 'preference', 'issues': ['humanitylabs-org/morning-report#49']},
+]
 _SW_CONTRACT = 'wizard.app-switches/1'
 _SW_ROUTE = _sw_re.compile(r'(?:/[a-z0-9][a-z0-9-]{0,62})?/api/switches/?')
 _SW_LOCAL = {'localhost', '127.0.0.1', '::1', '[::1]', '0.0.0.0'}
@@ -531,7 +715,32 @@ def prune_switches():
             pass
 
 
+def drop_root():
+    """Container start: let the app's own user write the report folder, then stop being root for good.
+
+    Docker creates a missing Files folder as root, and on some boxes it belongs to the owner's own user. The folder
+    keeps its owner (a job on the box may still write there) and only gets the app's group, with write access. Nothing
+    in it is touched. Reading works without this, so a folder that can't be changed never stops the app."""
+    if os.geteuid() != 0:
+        return
+    try:
+        fd = os.open(REPORTS, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            st = os.fstat(fd)
+            if st.st_uid != APP_USER and not (st.st_gid == APP_USER and st.st_mode & 0o070 == 0o070):
+                os.fchown(fd, -1, APP_USER)
+                os.fchmod(fd, stat.S_IMODE(st.st_mode) | 0o070)
+        finally:
+            os.close(fd)
+    except OSError as e:
+        print(f'report folder: {e}', file=sys.stderr, flush=True)
+    os.setgroups([])
+    os.setgid(APP_USER)
+    os.setuid(APP_USER)
+
+
 if __name__ == '__main__':
+    drop_root()
     seed_seen()
     prune_switches()
     ThreadingHTTPServer((os.environ.get('BIND', '0.0.0.0'), int(_PORT)), Handler).serve_forever()

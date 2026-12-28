@@ -1,6 +1,6 @@
 {
   "openapi": "3.0.3",
-  "info": {"title": "Morning Report (read-only)", "version": "0.1.0"},
+  "info": {"title": "Morning Report", "version": "0.1.0"},
   "paths": {
     "/healthz": {"get": {"summary": "Health, archive presence and report count", "responses": {"200": {"description": "{ok,app,version,archive,reports}"}}}},
     "/api/reports": {"get": {"summary": "List reports newest first", "responses": {"200": {"description": "{reports:[{date,markdown,pdf}],total}"}}}},
@@ -15,7 +15,7 @@
       "responses": {"200": {"description": "{inbox:1,items:[{key:'edition:<date>',title,text,time,priority,open,actions:[{id:'done',label}]}]}"}}}},
     "/api/inbox/act": {"post": {"summary": "Act on an inbox item; action done marks that edition read (application/json only)",
       "responses": {"200": {"description": "{ok:true}"}, "400": {"description": "Unknown action or item"}, "404": {"description": "No such edition"}, "415": {"description": "Not application/json"}}}},
-    "/mcp": {"post": {"summary": "Stateless JSON-RPC MCP: initialize, tools/list, tools/call (reports_list, report_read), ping",
+    "/mcp": {"post": {"summary": "Stateless JSON-RPC MCP: initialize, tools/list, tools/call (reports_list, report_read, and report_save while its switch is on), ping",
       "responses": {"200": {"description": "JSON-RPC response"}, "202": {"description": "Notification acknowledged"}}}}
   }
 }
