@@ -15,7 +15,7 @@
       "responses": {"200": {"description": "{inbox:1,items:[{key:'edition:<date>',title,text,time,priority,open,actions:[{id:'done',label}]}]}"}}}},
     "/api/inbox/act": {"post": {"summary": "Act on an inbox item; action done marks that edition read (application/json only)",
       "responses": {"200": {"description": "{ok:true}"}, "400": {"description": "Unknown action or item"}, "404": {"description": "No such edition"}, "415": {"description": "Not application/json"}}}},
-    "/mcp": {"post": {"summary": "Stateless JSON-RPC MCP: initialize, tools/list, tools/call (reports_list, report_read, and report_save while its switch is on), ping",
+    "/mcp": {"post": {"summary": "Stateless JSON-RPC MCP: initialize, tools/list, tools/call (reports_list, report_read, report_save), ping",
       "responses": {"200": {"description": "JSON-RPC response"}, "202": {"description": "Notification acknowledged"}}}}
   }
 }

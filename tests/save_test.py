@@ -1,4 +1,4 @@
-"""report_save (morning-report#49): off by default, then saving, replacing, drafts and what it refuses.
+"""report_save (morning-report#49): offered to every owner; saving, replacing, drafts and what it refuses.
 Run: python3 tests/save_test.py (stdlib only)."""
 import base64
 import datetime
@@ -65,12 +65,12 @@ def tool_names():
     return [t['name'] for t in rpc('tools/list')[1]['result']['tools']]
 
 
-# Off (the default): not offered, refused, and the request limit is the old one.
-assert tool_names() == ['reports_list', 'report_read']
-refused('turned off', date='2026-01-05', markdown='# A')
-assert rpc('tools/call', {'name': 'report_save', 'arguments': {'date': '2026-01-05', 'pdf_base64': b64(PDF)}})[0] == 413
-
-(data / 'switches.json').write_text('{"report-save": true}')
+# Always on: offered with no switch, also where the old report-save switch was stored as off.
+(data / 'switches.json').write_text('{"report-save": false}')
+assert tool_names() == ['reports_list', 'report_read', 'report_save']
+assert server.switches_doc()['switches'] == []
+server.prune_switches()
+assert (data / 'switches.json').read_text() == '{}'
 assert tool_names() == ['reports_list', 'report_read', 'report_save']
 
 # A new day: both files, readable back byte for byte, and in the returned list.
