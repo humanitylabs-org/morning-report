@@ -3,7 +3,7 @@
 Stdlib only. The folder is mounted at REPORTS_DIR. File names follow
 <anything>-YYYY-MM-DD.md and optional <anything>-YYYY-MM-DD[-mobile].pdf. The app never
 takes a path from a request and never follows symlinks. It writes the owner's read state
-(small JSON files in DATA_DIR) and, only while the owner's report-save switch is on, the
+(small JSON files in DATA_DIR) and the
 editions an agent hands it with report_save.
 """
 import base64
@@ -33,7 +33,6 @@ PREFIX = '/' + APP_ID
 MAX_BYTES = 16 * 1024 * 1024
 MAX_REQUEST = 65536
 MAX_SAVE_REQUEST = 5 * 1024 * 1024  # a little over the 4 MiB the Agent Service's gateway lets through
-SAVE_SWITCH = 'report-save'
 APP_USER = 1000  # uid and gid the app runs as
 NAME = re.compile(r'^[A-Za-z0-9_.-]*?(\d{4}-\d{2}-\d{2})(-mobile)?\.(md|pdf)$')
 DATE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
@@ -234,7 +233,7 @@ def inbox_act(body):
     return {'ok': True}
 
 
-# Saving an edition (morning-report#49), only while the owner's report-save switch is on.
+# Saving an edition (morning-report#49).
 _save_lock = threading.Lock()
 EDITION = re.compile(r'<!--\s*mr:edition\s+(\{.*?\})\s*-->', re.S)
 
@@ -297,9 +296,6 @@ def _pdf_bytes(text):
 def save_report(args):
     if not isinstance(args, dict):
         raise Problem(400, 'Send date, markdown, pdf_base64 and final by name.')
-    if not switch_on(SAVE_SWITCH):
-        raise Problem(403, 'Saving reports is turned off on this Wizard. The owner can turn on "Let your agent save reports" '
-                           'for Morning Report.')
     extra = sorted(set(args) - {'date', 'markdown', 'pdf_base64', 'final'})
     if extra:
         raise Problem(400, f'Unknown field: {extra[0]}.')
@@ -368,26 +364,21 @@ TOOLS = [
     {'name': 'report_read', 'description': 'Read one morning report as Markdown. date is YYYY-MM-DD; omit it for the latest.',
      'inputSchema': {'type': 'object', 'properties': {'date': {'type': 'string'}}, 'additionalProperties': False},
      'annotations': {'readOnlyHint': True}},
+    {'name': 'report_save',
+     'description': 'Save one morning report edition (Markdown, PDF or both) where the app reads it, in Files > '
+                    'Reports/morning-report. The same date is replaced in one step; a draft never replaces a final edition. '
+                    'Returns what was saved and the newest reports now listed. A whole call can be at most 4 MB, so a PDF up '
+                    'to about 2.9 MB.',
+     'inputSchema': {'type': 'object', 'properties': {
+         'date': {'type': 'string', 'description': 'The day of the edition, YYYY-MM-DD.'},
+         'markdown': {'type': 'string', 'description': 'The whole report as Markdown. Needed for a new date.'},
+         'pdf_base64': {'type': 'string', 'description': 'The PDF edition, base64. Send it with every changed report: '
+                                                         'without it the earlier PDF of that date stays.'},
+         'final': {'type': 'boolean', 'description': 'false for a draft that will be saved again, true for the finished '
+                                                     "edition. Without it: what the report's mr:edition note says, else true."}},
+         'required': ['date'], 'additionalProperties': False},
+     'annotations': {'readOnlyHint': False, 'destructiveHint': True, 'idempotentHint': True, 'openWorldHint': False}},
 ]
-SAVE_TOOL = {
-    'name': 'report_save',
-    'description': 'Save one morning report edition (Markdown, PDF or both) where the app reads it, in Files > '
-                   'Reports/morning-report. The same date is replaced in one step; a draft never replaces a final edition. '
-                   'Returns what was saved and the newest reports now listed. A whole call can be at most 4 MB, so a PDF up '
-                   'to about 2.9 MB.',
-    'inputSchema': {'type': 'object', 'properties': {
-        'date': {'type': 'string', 'description': 'The day of the edition, YYYY-MM-DD.'},
-        'markdown': {'type': 'string', 'description': 'The whole report as Markdown. Needed for a new date.'},
-        'pdf_base64': {'type': 'string', 'description': 'The PDF edition, base64. Send it with every changed report: '
-                                                        'without it the earlier PDF of that date stays.'},
-        'final': {'type': 'boolean', 'description': 'false for a draft that will be saved again, true for the finished '
-                                                    "edition. Without it: what the report's mr:edition note says, else true."}},
-        'required': ['date'], 'additionalProperties': False},
-    'annotations': {'readOnlyHint': False, 'destructiveHint': True, 'idempotentHint': True, 'openWorldHint': False}}
-
-
-def tools():
-    return TOOLS + [SAVE_TOOL] if switch_on(SAVE_SWITCH) else TOOLS
 
 
 def rpc(msg):
@@ -400,7 +391,7 @@ def rpc(msg):
         if m == 'initialize':
             r = {'protocolVersion': '2025-06-18', 'capabilities': {'tools': {}}, 'serverInfo': {'name': APP_ID, 'version': VERSION}}
         elif m == 'tools/list':
-            r = {'tools': tools()}
+            r = {'tools': TOOLS}
         elif m == 'tools/call':
             a = p.get('arguments') or {}
             n = p.get('name')
@@ -524,7 +515,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(415, {'error': 'Use application/json.'})
         try:
             size = int(self.headers.get('Content-Length', '0'))
-            limit = MAX_SAVE_REQUEST if route == '/mcp' and switch_on(SAVE_SWITCH) else MAX_REQUEST
+            limit = MAX_SAVE_REQUEST if route == '/mcp' else MAX_REQUEST
             if not 0 < size <= limit:
                 return self.send(413, {'error': 'Request too large.'})
             body = json.loads(self.rfile.read(size))
@@ -562,12 +553,7 @@ import threading as _sw_threading
 from pathlib import Path as _SwPath
 from urllib.parse import urlsplit as _sw_urlsplit
 
-SWITCHES = [
-    {'id': 'report-save', 'name': 'Let your agent save reports',
-     'description': 'Your agent can save a morning report (text and PDF) through this app, into Files > '
-                    'Reports/morning-report. Saving a day again replaces that day.',
-     'default': False, 'reason': 'preference', 'issues': ['humanitylabs-org/morning-report#49']},
-]
+SWITCHES = []
 _SW_CONTRACT = 'wizard.app-switches/1'
 _SW_ROUTE = _sw_re.compile(r'(?:/[a-z0-9][a-z0-9-]{0,62})?/api/switches/?')
 _SW_LOCAL = {'localhost', '127.0.0.1', '::1', '[::1]', '0.0.0.0'}
@@ -699,7 +685,7 @@ wizard_switches_install(Handler)
 
 
 def prune_switches():
-    """Drop stored values for switches that are gone (polymarket-cards and x-cards, always on since morning-report#22 and #34)."""
+    """Drop stored values for switches that are gone (polymarket-cards, x-cards and report-save, always on since morning-report#22, #34 and #49)."""
     with _sw_lock:
         saved = _sw_saved()
         ids = {s['id'] for s in SWITCHES}
