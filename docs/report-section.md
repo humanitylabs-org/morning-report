@@ -51,7 +51,8 @@ The owner's report generator (on Miguel's box `~/.hermes/scripts/morning_report_
 `oscar_morning_briefing_v2.py`):
 
 1. Finds running apps in the box's app registry (`~/.wizard-os/apps.json`, read only) and asks each one for
-   `api/report` with the report day and the owner's time zone, in parallel with a short timeout.
+   `api/report` with the report day and the owner's time zone (both from `report_day` or `GET /api/day`), in parallel
+   with a short timeout.
 2. Apps whose repo is not ours get a narrow read-only adapter until they serve the format themselves (Calendar:
    `GET /api/events`, the owner's visible calendars from 05:00 to 05:00, cancelled and declined events left out).
 3. Applies the owner's routes from Notifications `GET /notifications/api/routes`: `report:<id>` is `daily`
@@ -76,14 +77,14 @@ The owner's report generator (on Miguel's box `~/.hermes/scripts/morning_report_
 5. Keeps the old code for Today and Health as the fallback, so a section never goes missing when an app is down.
 
 The edition itself carries `<!-- mr:edition {"format":"wizard.report-section/1","date":...,"stage":"draft"|"final",...} -->`
-under the `_Generated 06:02 Bangkok · draft_` line.
+under the `_Generated 06:02 <city> · draft_` line (`report_day` gives it in the owner's time zone).
 
 ## Draft and final
 
 - **Draft**: the 06:00 run writes the edition with every section's `final` flag.
 - **Final**: a finalize step re-asks every app section. Once every section with `wait: true` is final (the wake
   signal: Health's night is scored and ended at least 1.5 h ago), or at a fixed fallback time (09:00) if that never
-  happens, it rewrites the changed sections, marks the edition final (`_Generated 06:02 Bangkok · final 07:52_`),
+  happens, it rewrites the changed sections, marks the edition final (`_Generated 06:02 <city> · final 07:52_`),
   re-renders the PDF and prints it if printing is turned on. At most once a day. Sections still not final after that
   keep being redrawn until noon, without a reprint.
 

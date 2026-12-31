@@ -67,11 +67,11 @@ def tool_names():
 
 # Always on: offered with no switch, also where the old report-save switch was stored as off.
 (data / 'switches.json').write_text('{"report-save": false}')
-assert tool_names() == ['reports_list', 'report_read', 'report_save']
+assert tool_names() == ['reports_list', 'report_read', 'report_day', 'report_save']
 assert server.switches_doc()['switches'] == []
 server.prune_switches()
 assert (data / 'switches.json').read_text() == '{}'
-assert tool_names() == ['reports_list', 'report_read', 'report_save']
+assert tool_names() == ['reports_list', 'report_read', 'report_day', 'report_save']
 
 # A new day: both files, readable back byte for byte, and in the returned list.
 v = ok(date='2026-01-05', markdown='# Draft é\n', pdf_base64=b64(PDF), final=False)
