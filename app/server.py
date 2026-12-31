@@ -21,6 +21,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo, available_timezones
 
 ROOT = Path(__file__).resolve().parent.parent if '__file__' in globals() else Path(os.environ.get('APP_ROOT', '.')).resolve()
 REPORTS = Path(os.environ.get('REPORTS_DIR', '/reports'))
@@ -28,7 +29,7 @@ DATA = Path(os.environ.get('DATA_DIR', '/data'))
 SEEN_FILE = 'seen.json'
 SAVED_FILE = 'saved.json'
 APP_ID = 'morning-report'
-VERSION = '0.10.22'
+VERSION = '0.10.23'
 PREFIX = '/' + APP_ID
 MAX_BYTES = 16 * 1024 * 1024
 MAX_REQUEST = 65536
@@ -266,6 +267,58 @@ def _is_final(day, name):
     return _stage_of(data.decode('utf-8', 'replace')) == 'final'
 
 
+# The owner's one time zone (wizard-os#1948): the App Manager keeps it beside this app's grants and rewrites it when he
+# changes it. '' on a box that has none yet.
+def owner_zone():
+    f = Path(os.environ.get('WIZARD_GRANTS_FILE', '/wizard/grants.json')).with_name('owner-clock.json')
+    try:
+        doc = json.loads(f.read_text())
+        name = doc['time_zone'] if doc['schema'] == 'wizard.owner-clock/1' else ''
+        ZoneInfo(name)
+        return name
+    except (OSError, ValueError, KeyError, TypeError):
+        return ''
+
+
+def _place(zone):
+    return zone.rsplit('/', 1)[-1].replace('_', ' ')
+
+
+def report_day():
+    """What a report made now must say: the owner's day, zone and Generated line."""
+    zone = owner_zone()
+    now = datetime.datetime.now(ZoneInfo(zone or 'UTC'))
+    return {'date': now.date().isoformat(), 'time': f'{now:%H:%M}', 'weekday': f'{now:%A}', 'time_zone': zone or 'UTC',
+            'chosen': bool(zone), 'generated_line': f'_Generated {now:%H:%M} {_place(zone or "UTC")}_'}
+
+
+GENERATED = re.compile(r'^_Generated (\d\d:\d\d) ([A-Za-z][A-Za-z /_-]{0,40}?)( \u00b7 (?:draft|final)(?: \d\d:\d\d)?)?_$', re.M)
+
+
+def _own_time(text, zone):
+    """The Generated line in the owner's zone: a maker that still has another city written in gave that city's time.
+    Returns (text, what it said, what it says now); a place this app doesn't know stays as it is."""
+    m = GENERATED.search(text)
+    said = m and m.group(2).replace(' ', '_')
+    if not said or said in (zone, _place(zone).replace(' ', '_')):
+        return text, '', ''
+    # One name can end several zones (Louisville, Knox): the plain Area/City one, as a person means it.
+    there = min((z for z in available_timezones() if z == said or z.endswith('/' + said)), key=lambda z: (z.count('/'), z), default='')
+    if not there:
+        return text, '', ''
+    today = datetime.datetime.now(ZoneInfo(there)).date()
+
+    def clock(t):
+        try:
+            at = datetime.datetime.combine(today, datetime.time.fromisoformat(t.group()), ZoneInfo(there))
+        except ValueError:
+            return t.group()
+        return f'{at.astimezone(ZoneInfo(zone)):%H:%M}'
+    line = f'_Generated {re.sub(r"[0-9]{2}:[0-9]{2}", clock, m.group(1))} {_place(zone)}' \
+           f'{re.sub(r"[0-9]{2}:[0-9]{2}", clock, m.group(3) or "")}_'
+    return text[:m.start()] + line + text[m.end():], m.group().strip('_'), line.strip('_')
+
+
 def _save_day(day):
     try:
         if not isinstance(day, str) or not DATE.match(day):
@@ -299,6 +352,7 @@ def save_report(args):
     extra = sorted(set(args) - {'date', 'markdown', 'pdf_base64', 'final'})
     if extra:
         raise Problem(400, f'Unknown field: {extra[0]}.')
+    zone = owner_zone()
     day = _save_day(args.get('date'))
     text, pdf, final = args.get('markdown'), args.get('pdf_base64'), args.get('final')
     if text is None and pdf is None:
@@ -307,6 +361,16 @@ def save_report(args):
         raise Problem(400, 'markdown must be the report text.')
     if final is not None and not isinstance(final, bool):
         raise Problem(400, 'final must be true or false.')
+    notes = []
+    if zone:
+        if text is not None:
+            text, said, now_says = _own_time(text, zone)
+            if said:
+                notes.append(f'The report said "{said}"; saved as "{now_says}", the owner\'s time zone. Make every section '
+                             'and the PDF in that zone too: call report_day first, and use its date and time_zone.')
+        today = report_day()['date']
+        if day > today:
+            notes.append(f'This edition is dated {day}, but for the owner it is still {today} ({zone}).')
     try:
         md = None if text is None else text.encode('utf-8')
     except UnicodeEncodeError:
@@ -314,7 +378,7 @@ def save_report(args):
     pdf = None if pdf is None else _pdf_bytes(pdf)
     with _save_lock:
         try:
-            return _store(day, text, md, pdf, final)
+            return {**_store(day, text, md, pdf, final), **({'notes': notes} if notes else {})}
         except OSError as e:
             print(f'report_save {day}: {e}', file=sys.stderr, flush=True)
             raise Problem(503, 'Could not write to the report folder (Files > Reports/morning-report).')
@@ -364,13 +428,19 @@ TOOLS = [
     {'name': 'report_read', 'description': 'Read one morning report as Markdown. date is YYYY-MM-DD; omit it for the latest.',
      'inputSchema': {'type': 'object', 'properties': {'date': {'type': 'string'}}, 'additionalProperties': False},
      'annotations': {'readOnlyHint': True}},
+    {'name': 'report_day',
+     'description': "Call this first when you make a report. The owner's date, time and time zone now, and the report's "
+                    'Generated line. Use this date for the edition, and this time_zone for the calendar day, as tz= for '
+                    'every app section and for every time you write. Never write a city or zone into a script.',
+     'inputSchema': {'type': 'object', 'properties': {}, 'additionalProperties': False},
+     'annotations': {'readOnlyHint': True}},
     {'name': 'report_save',
      'description': 'Save one morning report edition (Markdown, PDF or both) where the app reads it, in Files > '
                     'Reports/morning-report. The same date is replaced in one step; a draft never replaces a final edition. '
                     'Returns what was saved and the newest reports now listed. A whole call can be at most 4 MB, so a PDF up '
                     'to about 2.9 MB.',
      'inputSchema': {'type': 'object', 'properties': {
-         'date': {'type': 'string', 'description': 'The day of the edition, YYYY-MM-DD.'},
+         'date': {'type': 'string', 'description': 'The day of the edition, YYYY-MM-DD (date from report_day).'},
          'markdown': {'type': 'string', 'description': 'The whole report as Markdown. Needed for a new date.'},
          'pdf_base64': {'type': 'string', 'description': 'The PDF edition, base64. Send it with every changed report: '
                                                          'without it the earlier PDF of that date stays.'},
@@ -399,6 +469,8 @@ def rpc(msg):
                 value = list_reports(a.get('limit'))
             elif n == 'report_read':
                 value = get_report(a.get('date'))
+            elif n == 'report_day':
+                value = report_day()
             elif n == 'report_save':
                 value = save_report(a)
             else:
@@ -478,6 +550,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, inbox())
             if path == '/api/seen':
                 return self.send(200, seen_state())
+            if path == '/api/day':
+                return self.send(200, report_day())
             if path == '/api/reports':
                 return self.send(200, list_reports())
             m = re.fullmatch(r'/api/reports/(latest|\d{4}-\d{2}-\d{2})', path)

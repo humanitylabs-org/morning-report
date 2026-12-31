@@ -3,6 +3,7 @@
   "info": {"title": "Morning Report", "version": "0.1.0"},
   "paths": {
     "/healthz": {"get": {"summary": "Health, archive presence and report count", "responses": {"200": {"description": "{ok,app,version,archive,reports}"}}}},
+    "/api/day": {"get": {"summary": "The owner's date, time and time zone now, and a report's Generated line", "responses": {"200": {"description": "{date,time,weekday,time_zone,chosen,generated_line}"}}}},
     "/api/reports": {"get": {"summary": "List reports newest first", "responses": {"200": {"description": "{reports:[{date,markdown,pdf}],total}"}}}},
     "/api/reports/{date}": {"get": {"summary": "Read one report as Markdown; date is YYYY-MM-DD or latest",
       "parameters": [{"name": "date", "in": "path", "required": true, "schema": {"type": "string"}}],
