@@ -88,7 +88,6 @@ document.addEventListener('keydown', (e) => {
 
 /* A link to one edition (wizard-os#2017): #date=<day>, from the agent's tools. Dropped once read, so a reload opens the
  * newest edition again. Counts as picked by hand, so a new morning does not take it away at once. */
-let linked = null, loaded = false;
 function linkedDay() {
   const m = /^#date=(\d{4}-\d{2}-\d{2})$/.exec(location.hash);
   if (!m) return null;
@@ -96,8 +95,10 @@ function linkedDay() {
   pickedAt = Date.now(); behind = false;
   return m[1];
 }
-// Before the first load is done, load() opens the day; its own show() would otherwise win with the newest edition.
-addEventListener('hashchange', () => { linked = linkedDay(); if (linked && loaded) show(linked); });
+// Read here, before the Back guard below adds a history entry that would keep it. Until the first list is in, load() opens
+// the day; after that the newest show() wins.
+let linked = linkedDay(), loaded = false;
+addEventListener('hashchange', () => { const day = linkedDay(); if (day && loaded) show(day); else if (day) linked = day; });
 
 async function load() {
   try {
@@ -108,10 +109,10 @@ async function load() {
     el('empty').hidden = any;
     el('paper').hidden = !any;
     document.querySelector('.mr-day').hidden = !any;
-    const wanted = linked || linkedDay() || new URLSearchParams(location.search).get('date');
+    const wanted = linked || new URLSearchParams(location.search).get('date');
+    linked = null; loaded = true;
     if (any) await show(wanted && /^\d{4}-\d{2}-\d{2}$/.test(wanted) ? wanted : (current?.date || null));
   } catch (error) { say(error.message, 'error'); }
-  loaded = true;
 }
 
 /* Back contract (Wizard OS): no nested views, so the shell takes the step. Never push history in a frame. */
@@ -120,6 +121,7 @@ if (!hosted) {
   let warnAt = 0;
   history.pushState({ wzGuard: 1 }, '', location.href);
   addEventListener('popstate', () => {
+    if (/^#date=/.test(location.hash)) return;  // a link to an edition, not a Back press
     if (Date.now() - warnAt < 2000) { history.back(); return; }
     warnAt = Date.now();
     say('Press back again to exit', 'note');

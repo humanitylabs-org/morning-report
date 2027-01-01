@@ -35,5 +35,8 @@ rows = {r['date']: r for r in tool('reports_list')['reports']}
 assert place(rows['2026-01-01']['link'], 'morning-report') == '#date=2026-01-01'
 assert 'link' not in rows['2026-01-03'], 'a PDF-only date has no page to open'
 assert tool('report_read', date='2026-01-01')['link'] == rows['2026-01-01']['link']
+saved = tool('report_save', date='2026-01-04', markdown='# Hello')
+assert place(saved['saved']['link'], 'morning-report') == '#date=2026-01-04'
+assert {r['date']: r.get('link') for r in saved['reports']}['2026-01-01'] == rows['2026-01-01']['link']
 assert 'link' not in server.get_report('2026-01-01'), "the app's own API is unchanged"
 print('ok item links')

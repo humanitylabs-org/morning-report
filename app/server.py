@@ -424,7 +424,7 @@ def _store(day, text, md, pdf, final):
 # ---------- a link to one item (wizard-os#2017, wizard-os spec/ITEM_LINKS.md) ----------
 
 def item_link(place):
-    """A relative link that opens this app inside Wizard at one item, e.g. `#date=<day>` (web/app.js openLinked)."""
+    """A relative link that opens this app inside Wizard at one item, e.g. `#date=<day>` (web/app.js linkedDay)."""
     return f'/wizard-os-home/?open={APP_ID}&page=' + quote(place, safe='')
 
 
@@ -449,7 +449,8 @@ TOOLS = [
     {'name': 'report_save',
      'description': 'Save one morning report edition (Markdown, PDF or both) where the app reads it, in Files > '
                     'Reports/morning-report. The same date is replaced in one step; a draft never replaces a final edition. '
-                    'Returns what was saved and the newest reports now listed. A whole call can be at most 4 MB, so a PDF up '
+                    'Returns what was saved and the newest reports now listed; saved.link opens the edition in Morning '
+                    'Report: give it to the owner as a Markdown link, copied exactly. A whole call can be at most 4 MB, so a PDF up '
                     'to about 2.9 MB.',
      'inputSchema': {'type': 'object', 'properties': {
          'date': {'type': 'string', 'description': 'The day of the edition, YYYY-MM-DD (date from report_day).'},
@@ -486,6 +487,7 @@ def rpc(msg):
                 value = report_day()
             elif n == 'report_save':
                 value = save_report(a)
+                value.update(saved=with_link(value['saved']), reports=[with_link(r) for r in value['reports']])
             else:
                 return {'jsonrpc': '2.0', 'id': i, 'error': {'code': -32602, 'message': 'Unknown tool.'}}
             r = {'content': [{'type': 'text', 'text': json.dumps(value)}], 'structuredContent': value, 'isError': False}
