@@ -86,6 +86,20 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowRight' && current?.newer) picked(current.newer);
 });
 
+/* A link to one edition (wizard-os#2017): #date=<day>, from the agent's tools. Dropped once read, so a reload opens the
+ * newest edition again. Counts as picked by hand, so a new morning does not take it away at once. */
+function linkedDay() {
+  const m = /^#date=(\d{4}-\d{2}-\d{2})$/.exec(location.hash);
+  if (!m) return null;
+  try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) {}
+  pickedAt = Date.now(); behind = false;
+  return m[1];
+}
+// Read here, before the Back guard below adds a history entry that would keep it. Until the first list is in, load() opens
+// the day; after that the newest show() wins.
+let linked = linkedDay(), loaded = false;
+addEventListener('hashchange', () => { const day = linkedDay(); if (day && loaded) show(day); else if (day) linked = day; });
+
 async function load() {
   try {
     const data = await getJSON('api/reports');
@@ -95,7 +109,8 @@ async function load() {
     el('empty').hidden = any;
     el('paper').hidden = !any;
     document.querySelector('.mr-day').hidden = !any;
-    const wanted = new URLSearchParams(location.search).get('date');
+    const wanted = linked || new URLSearchParams(location.search).get('date');
+    linked = null; loaded = true;
     if (any) await show(wanted && /^\d{4}-\d{2}-\d{2}$/.test(wanted) ? wanted : (current?.date || null));
   } catch (error) { say(error.message, 'error'); }
 }
@@ -106,6 +121,7 @@ if (!hosted) {
   let warnAt = 0;
   history.pushState({ wzGuard: 1 }, '', location.href);
   addEventListener('popstate', () => {
+    if (/^#date=/.test(location.hash)) return;  // a link to an edition, not a Back press
     if (Date.now() - warnAt < 2000) { history.back(); return; }
     warnAt = Date.now();
     say('Press back again to exit', 'note');

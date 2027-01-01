@@ -62,6 +62,31 @@ async function waitShown(page, date, ms = 5000) {
     add('2026-01-05');
     await a.clock.fastForward('11:00');
     await waitShown(a, '2026-01-05', 8000);
+
+    // D (wizard-os#2017): a link to one edition (#date=<day>) opens it on a first load and in an open window, and the
+    // address loses it, so a reload shows the newest again. The newest of two quick links wins; no other hash does anything.
+    const d = await ctx.newPage();
+    await d.goto(base + '/morning-report/#date=2026-01-02', {waitUntil: 'domcontentloaded'});
+    await waitShown(d, '2026-01-02');
+    assert.match(await d.textContent('#paper'), /2026-01-02|Synthetic/i);
+    assert.equal(await d.evaluate(() => location.hash), '');
+    await d.evaluate(() => { location.hash = '#date=2026-01-03'; });
+    await waitShown(d, '2026-01-03');
+    await d.evaluate(() => dispatchEvent(new Event('focus')));
+    await sleep(600);
+    assert.equal(await shown(d), '2026-01-03', 'a linked edition counts as picked by hand');
+    await d.evaluate(() => { location.hash = '#date=2026-01-04'; setTimeout(() => { location.hash = '#date=2026-01-01'; }, 5); });
+    await waitShown(d, '2026-01-01');
+    await d.evaluate(() => { location.hash = '#other=1'; });
+    await sleep(400);
+    assert.equal(await shown(d), '2026-01-01');
+    // tapped while Morning Report is still loading its list
+    let go; const held = new Promise((r) => { go = r; });
+    await d.route('**/api/reports', async (r) => { await held; await r.continue(); });
+    await d.goto(base + '/morning-report/?again', {waitUntil: 'domcontentloaded'});
+    await d.evaluate(() => { location.hash = '#date=2026-01-02'; });
+    await sleep(300); go();
+    await waitShown(d, '2026-01-02');
     console.log('follow.browser.test.js: ok');
   } finally { await browser.close(); srv.kill(); }
 })().catch((e) => { console.error(e); process.exit(1); });
