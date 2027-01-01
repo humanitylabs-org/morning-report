@@ -86,6 +86,19 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowRight' && current?.newer) picked(current.newer);
 });
 
+/* A link to one edition (wizard-os#2017): #date=<day>, from the agent's tools. Dropped once read, so a reload opens the
+ * newest edition again. Counts as picked by hand, so a new morning does not take it away at once. */
+let linked = null, loaded = false;
+function linkedDay() {
+  const m = /^#date=(\d{4}-\d{2}-\d{2})$/.exec(location.hash);
+  if (!m) return null;
+  try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) {}
+  pickedAt = Date.now(); behind = false;
+  return m[1];
+}
+// Before the first load is done, load() opens the day; its own show() would otherwise win with the newest edition.
+addEventListener('hashchange', () => { linked = linkedDay(); if (linked && loaded) show(linked); });
+
 async function load() {
   try {
     const data = await getJSON('api/reports');
@@ -95,9 +108,10 @@ async function load() {
     el('empty').hidden = any;
     el('paper').hidden = !any;
     document.querySelector('.mr-day').hidden = !any;
-    const wanted = new URLSearchParams(location.search).get('date');
+    const wanted = linked || linkedDay() || new URLSearchParams(location.search).get('date');
     if (any) await show(wanted && /^\d{4}-\d{2}-\d{2}$/.test(wanted) ? wanted : (current?.date || null));
   } catch (error) { say(error.message, 'error'); }
+  loaded = true;
 }
 
 /* Back contract (Wizard OS): no nested views, so the shell takes the step. Never push history in a frame. */

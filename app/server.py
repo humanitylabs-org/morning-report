@@ -20,7 +20,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from zoneinfo import ZoneInfo, available_timezones
 
 ROOT = Path(__file__).resolve().parent.parent if '__file__' in globals() else Path(os.environ.get('APP_ROOT', '.')).resolve()
@@ -29,7 +29,7 @@ DATA = Path(os.environ.get('DATA_DIR', '/data'))
 SEEN_FILE = 'seen.json'
 SAVED_FILE = 'saved.json'
 APP_ID = 'morning-report'
-VERSION = '0.10.23'
+VERSION = '0.10.24'
 PREFIX = '/' + APP_ID
 MAX_BYTES = 16 * 1024 * 1024
 MAX_REQUEST = 65536
@@ -421,11 +421,23 @@ def _store(day, text, md, pdf, final):
             **list_reports(14)}
 
 
+# ---------- a link to one item (wizard-os#2017, wizard-os spec/ITEM_LINKS.md) ----------
+
+def item_link(place):
+    """A relative link that opens this app inside Wizard at one item, e.g. `#date=<day>` (web/app.js openLinked)."""
+    return f'/wizard-os-home/?open={APP_ID}&page=' + quote(place, safe='')
+
+
+def with_link(edition):
+    """A copy of an answer about one edition with the link that opens it. A PDF-only date has no page to open."""
+    return {**edition, 'link': item_link('#date=' + edition['date'])} if edition.get('markdown') else edition
+
+
 TOOLS = [
-    {'name': 'reports_list', 'description': 'List saved morning reports, newest first (dates and which formats exist).',
+    {'name': 'reports_list', 'description': 'List saved morning reports, newest first (dates and which formats exist). `link` opens that edition in Morning Report. When you mention one to the owner, give its `link` as a Markdown link, copied exactly.',
      'inputSchema': {'type': 'object', 'properties': {'limit': {'type': 'integer', 'minimum': 1}}, 'additionalProperties': False},
      'annotations': {'readOnlyHint': True}},
-    {'name': 'report_read', 'description': 'Read one morning report as Markdown. date is YYYY-MM-DD; omit it for the latest.',
+    {'name': 'report_read', 'description': 'Read one morning report as Markdown. date is YYYY-MM-DD; omit it for the latest. `link` opens it in Morning Report.',
      'inputSchema': {'type': 'object', 'properties': {'date': {'type': 'string'}}, 'additionalProperties': False},
      'annotations': {'readOnlyHint': True}},
     {'name': 'report_day',
@@ -467,8 +479,9 @@ def rpc(msg):
             n = p.get('name')
             if n == 'reports_list':
                 value = list_reports(a.get('limit'))
+                value['reports'] = [with_link(r) for r in value['reports']]
             elif n == 'report_read':
-                value = get_report(a.get('date'))
+                value = with_link(get_report(a.get('date')))
             elif n == 'report_day':
                 value = report_day()
             elif n == 'report_save':
