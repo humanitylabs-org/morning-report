@@ -78,7 +78,7 @@ v = ok(date='2026-01-05', markdown='# Draft é\n', pdf_base64=b64(PDF), final=Fa
 link = v['saved'].pop('link')  # wizard-os#2017: item_links_test.py
 assert v['saved'] == {'date': '2026-01-05', 'markdown': True, 'pdf': True, 'final': False, 'replaced': False,
                       'pdf_from_earlier_save': False}, v
-assert v['reports'] == [{'date': '2026-01-05', 'markdown': True, 'pdf': True}] and v['total'] == 1
+assert v['reports'] == [{'date': '2026-01-05', 'markdown': True, 'pdf': True, 'link': link}] and v['total'] == 1
 assert names() == ['morning-report-2026-01-05-mobile.pdf', 'morning-report-2026-01-05.md']
 assert (reports / names()[0]).read_bytes() == PDF
 assert server.get_report('2026-01-05')['markdown'] == '# Draft é\n'
